@@ -1,0 +1,12 @@
+tests/
+docs/
+tools/
+data/
+Dockerfile
+docker-compose.yml
+run.bat
+run.sh
+__pycache__/
+*.pyc
+*.db
+*.db-*

@@ -122,3 +122,9 @@ A bilingual (Arabic RTL default / English), responsive, accessible company page:
 The product photos are cut out of their white background into transparent WebP files (`web/media/cutouts/<SKU>.webp`, made by `python tools/make_cutouts.py`; run it again after adding or replacing a photo). The front page shows them as floating products with soft shadows: a cover-flow carousel in the hero (arrows, swipe, auto-advance that pauses on hover and stops with "reduce motion") and a category explorer (the category's products as a thumbnail row, move the pointer over the picture to zoom, tap on touch screens). In the catalogue, opening a product shows the photo with the same hover/tap zoom.
 
 A 3D turntable was tried and dropped: a single front photo cannot give a true back or sides, and photos of each product from other angles are not available (and third-party photos need licences). If the business later has real multi-angle photos or GLB files per SKU, they can be added as a gallery.
+
+
+## Hosting
+
+* **Server with a disk (recommended for real use):** `Dockerfile` / `docker-compose.yml`.
+* **Vercel (preview / demo only, data is not persistent):** see `docs/VERCEL.md`.
