@@ -68,7 +68,10 @@ export default async function (view, p, ctx) {
 
   const tiles = [tile(t('dash.activeOrders'), d.active_orders, { href: '#/orders?status=active' })];
   if (role !== 'customer' && role !== 'accountant') tiles.push(tile(t('dash.backorderUnits'), d.backorder_units, { href: '#/backorders', tone: d.backorder_units ? 'warn' : '', sub: t('dash.lines', { n: d.backorder_lines }) }));
-  else tiles.push(tile(t('dash.waitingUnits'), d.waiting_units, { href: '#/orders', tone: d.waiting_units ? 'warn' : '' }));
+  else {      // customers see their own waiting units; the accountant's dashboard carries the company-wide backorder total
+    const w = role === 'customer' ? d.waiting_units : d.backorder_units;
+    tiles.push(tile(t('dash.waitingUnits'), w || 0, { href: '#/orders', tone: w ? 'warn' : '' }));
+  }
   if (role !== 'warehouse') {
     tiles.push(tile(t('dash.outstanding'), money(d.outstanding_p), { href: '#/invoices?status=open', sub: t('dash.openInvoices', { n: d.open_invoices }) }));
     tiles.push(tile(t('dash.overdue'), money(d.overdue_p), { href: '#/invoices?status=overdue', tone: d.overdue_p ? 'bad' : 'ok' }));
