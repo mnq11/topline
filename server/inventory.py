@@ -1,0 +1,361 @@
+"""Stock balances, receipts, adjustments and the FIFO back-order allocator."""
+import events
+import accounting  # noqa: F401  (registers the ledger handlers)
+import datetime as dt
+
+import warehouses as wh
+from db import (ApiError, whole, admin_ids, get_setting, log_event, notify_many, now_iso, one, plus, rows,
+                set_code, today, tx)
+
+
+def balance(conn, product_id):
+    r = conn.execute("SELECT * FROM inventory_balances WHERE product_id=?", (product_id,)).fetchone()
+    if r:
+        return r
+    if not conn.execute("SELECT 1 FROM products WHERE id=?", (product_id,)).fetchone():
+        raise ApiError(404, "product_not_found", "Unknown product %s" % product_id)
+    conn.execute("INSERT INTO inventory_balances(product_id) VALUES(?)", (product_id,))
+    return conn.execute("SELECT * FROM inventory_balances WHERE product_id=?", (product_id,)).fetchone()
+
+
+def move(conn, product_id, type_, qty=0, reserved_delta=0, ref_type=None, ref_id=None, note=None, by=None):
+    conn.execute(
+        """INSERT INTO stock_movements(product_id,type,qty,reserved_delta,ref_type,ref_id,note,by_account_id,created_at)
+           VALUES(?,?,?,?,?,?,?,?,?)""",
+        (product_id, type_, qty, reserved_delta, ref_type, ref_id, note, by, now_iso()))
+
+
+HELD_SQL = "(SELECT COALESCE(SUM(q.qty_remaining),0) FROM stock_batches q WHERE q.product_id=b.product_id AND q.quarantined=1)"
+
+
+def held(conn, product_id):
+    """Units sitting in quarantined batches: still on the shelf, but not for sale."""
+    return conn.execute("SELECT COALESCE(SUM(qty_remaining),0) FROM stock_batches WHERE product_id=? AND quarantined=1",
+                        (product_id,)).fetchone()[0]
+
+
+def available(bal, held_qty=0):
+    return bal["on_hand"] - bal["reserved"] - held_qty
+
+
+def list_inventory(conn, warehouse_id=None):
+    out = rows(conn.execute(
+        """SELECT p.id, p.sku, p.name, p.pack_desc, p.sale_unit, p.active, c.slug AS category, c.name_en AS category_en,
+                  c.name_ar AS category_ar, b.on_hand, b.reserved, b.backordered, b.min_level,
+                  b.on_hand-b.reserved-%s AS available, %s AS held
+           FROM products p JOIN categories c ON c.id=p.category_id
+           JOIN inventory_balances b ON b.product_id=p.id
+           ORDER BY c.sort, p.sort, p.name""" % (HELD_SQL, HELD_SQL)))
+    wh.heal(conn)                       # self-heal: the warehouse split always adds up to on_hand
+    matrix = wh.stock_matrix(conn)
+    for r in out:
+        r["by_warehouse"] = matrix.get(r["id"], {})
+        if warehouse_id:
+            r["wh_qty"] = r["by_warehouse"].get(int(warehouse_id), 0)
+    return out
+
+
+def allocate_backorders(conn, product_id):
+    """Give freed / newly received stock to the oldest waiting back-orders first.
+    Each allocation becomes a fresh 7-day reservation owned by the original requester.
+    Must be called inside a write transaction."""
+    hold = int(get_setting(conn, "reservation_hold_days", "7"))
+    bal = balance(conn, product_id)
+    avail = available(bal, held(conn, product_id))
+    done = []
+    if avail <= 0:
+        return done
+    product = one(conn.execute("SELECT name, sku FROM products WHERE id=?", (product_id,)))
+    queue = rows(conn.execute(
+        """SELECT * FROM backorders WHERE product_id=? AND status IN ('queued','partially_allocated')
+           ORDER BY created_at, id""", (product_id,)))
+    for bo in queue:
+        if avail <= 0:
+            break
+        take = min(avail, bo["qty_needed"] - bo["qty_allocated"])
+        if take <= 0:
+            continue
+        expires = plus(days=hold)
+        cur = conn.execute(
+            """INSERT INTO reservations(creator_account_id,customer_account_id,status,source,source_backorder_id,
+                                        created_at,expires_at)
+               VALUES(?,?,'active','backorder',?,?,?)""",
+            (bo["creator_account_id"], bo["customer_account_id"], bo["id"], now_iso(), expires))
+        rid = cur.lastrowid
+        code = set_code(conn, "reservations", rid, "RS")
+        conn.execute(
+            """INSERT INTO reservation_items(reservation_id,product_id,qty_requested,qty_reserved,unit_price_p,vat_rate)
+               VALUES(?,?,?,?,?,?)""", (rid, product_id, take, take, bo["unit_price_p"], bo["vat_rate"]))
+        conn.execute("UPDATE inventory_balances SET reserved=reserved+?, backordered=backordered-? WHERE product_id=?",
+                     (take, take, product_id))
+        move(conn, product_id, "reserve", 0, take, "reservation", rid, "back-order %s" % bo["code"])
+        allocated = bo["qty_allocated"] + take
+        status = "allocated" if allocated >= bo["qty_needed"] else "partially_allocated"
+        conn.execute("UPDATE backorders SET qty_allocated=?, status=?, updated_at=? WHERE id=?",
+                     (allocated, status, now_iso(), bo["id"]))
+        notify_many(conn, [bo["creator_account_id"], bo["customer_account_id"]], "backorder_fulfilled",
+                    {"backorder": bo["code"], "reservation": code, "reservation_id": rid, "product": product["name"],
+                     "sku": product["sku"], "qty": take, "complete": status == "allocated", "expires_at": expires},
+                    "#/orders/%d" % rid)
+        done.append({"backorder": bo["code"], "reservation": code, "product_id": product_id, "qty": take})
+        avail -= take
+    return done
+
+
+def parse_date(value, what="expiry_date"):
+    if value in (None, ""):
+        return None
+    try:
+        return dt.datetime.strptime(str(value)[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise ApiError(400, "invalid_date", "%s must be YYYY-MM-DD" % what)
+
+
+def _norm_line(it):
+    try:
+        pid, qty = whole(it["product_id"]), whole(it["qty"])
+        cost = None if it.get("unit_cost_p") in (None, "") else whole(it["unit_cost_p"])
+    except (KeyError, TypeError, ValueError):
+        raise ApiError(400, "invalid_item", "Each line needs product_id and qty")
+    if qty <= 0:
+        raise ApiError(400, "invalid_qty", "Quantity must be positive")
+    if qty > 10 ** 7:
+        raise ApiError(400, "invalid_qty", "Quantity is too large")
+    if cost is not None and cost < 0:
+        raise ApiError(400, "invalid_cost", "Cost cannot be negative")
+    expiry = parse_date(it.get("expiry_date"))
+    if expiry and expiry < today():
+        raise ApiError(400, "expired_batch", "Batch expiry date is in the past", product_id=pid)
+    return {"product_id": pid, "qty": qty, "unit_cost_p": cost, "expiry_date": expiry,
+            "batch_no": (it.get("batch_no") or "").strip() or None}
+
+
+def post_receipt(conn, actor, lines, supplier_ref=None, note=None, container_id=None, warehouse_id=None, po_id=None):
+    """Create the receipt, one batch per line, move stock and feed the back-order queue.
+    Must run inside a write transaction. `lines` are already normalised by _norm_line."""
+    wid = wh.resolve(conn, warehouse_id)
+    cur = conn.execute("INSERT INTO stock_receipts(supplier_ref,note,by_account_id,created_at,warehouse_id) VALUES(?,?,?,?,?)",
+                       (supplier_ref or None, note or None, actor["id"], now_iso(), wid))
+    rid = cur.lastrowid
+    code = set_code(conn, "stock_receipts", rid, "RC")
+    for ln in lines:
+        pid, qty, cost = ln["product_id"], ln["qty"], ln["unit_cost_p"]
+        bal = balance(conn, pid)
+        wh.sync(conn, pid)
+        batch_no = ln["batch_no"] or code
+        bcur = conn.execute(
+            """INSERT INTO stock_batches(product_id,receipt_id,container_id,batch_no,expiry_date,qty_received,qty_remaining,
+                                         unit_cost_p,received_at,warehouse_id) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (pid, rid, container_id, batch_no, ln["expiry_date"], qty, qty, cost, now_iso(), wid))
+        conn.execute("""INSERT INTO stock_receipt_items(receipt_id,product_id,qty,unit_cost_p,batch_id) VALUES(?,?,?,?,?)""",
+                     (rid, pid, qty, cost, bcur.lastrowid))
+        if cost is not None:       # moving weighted-average cost of everything on hand
+            old = conn.execute("SELECT cost_p FROM products WHERE id=?", (pid,)).fetchone()["cost_p"]
+            if old is not None and bal["on_hand"] > 0:
+                new = (bal["on_hand"] * old + qty * cost + (bal["on_hand"] + qty) // 2) // (bal["on_hand"] + qty)
+            else:
+                new = cost
+            conn.execute("UPDATE products SET cost_p=? WHERE id=?", (new, pid))
+        conn.execute("UPDATE inventory_balances SET on_hand=on_hand+? WHERE product_id=?", (qty, pid))
+        wh.add(conn, wid, pid, qty)
+        move(conn, pid, "receipt", qty, 0, "receipt", rid, ("%s · %s" % (supplier_ref, batch_no)) if supplier_ref else batch_no,
+             actor["id"])
+    allocations = []
+    for pid in sorted({ln["product_id"] for ln in lines}):
+        allocations += allocate_backorders(conn, pid)
+    log_event(conn, actor["id"], "stock.receipt", "stock_receipt", rid, lines=len(lines), allocated=len(allocations),
+              container_id=container_id)
+    events.emit("receipt", conn, rid)
+    return {"id": rid, "code": code, "lines": len(lines), "allocations": allocations, "warehouse_id": wid}
+
+
+def receive_stock(conn, actor, items, supplier_ref=None, note=None, warehouse_id=None):
+    if items is not None and not isinstance(items, list):
+        raise ApiError(400, "invalid_items", "items must be a list")
+    lines = [_norm_line(it) for it in (items or [])]
+    if not lines:
+        raise ApiError(400, "no_items", "Add at least one line")
+    with tx(conn):
+        return post_receipt(conn, actor, lines, supplier_ref, note, warehouse_id=warehouse_id)
+
+
+def unbatched_qty(conn, product_id, on_hand=None):
+    if on_hand is None:
+        on_hand = balance(conn, product_id)["on_hand"]
+    batched = conn.execute("SELECT COALESCE(SUM(qty_remaining),0) FROM stock_batches WHERE product_id=?", (product_id,)).fetchone()[0]
+    return max(on_hand - batched, 0)
+
+
+def consume_stock(conn, product_id, qty, batch_id=None, warehouse_id=None):
+    """Decide where `qty` units physically come from. Order: dated batches that are still in date (first expiry first),
+    then undated batches and unbatched stock, and only as a last resort batches that are already past their date.
+    Updates stock_batches and warehouse_stock and returns [(batch_id | None, qty, unit_cost_p, warehouse_id)].
+    With `warehouse_id` only that warehouse is used. The caller adjusts inventory_balances."""
+    wh.sync(conn, product_id)
+    if batch_id is not None:
+        b = one(conn.execute("SELECT * FROM stock_batches WHERE id=? AND product_id=?", (batch_id, product_id)))
+        if not b:
+            raise ApiError(404, "batch_not_found", "Batch not found")
+        if qty > b["qty_remaining"]:
+            raise ApiError(409, "batch_short", "Only %d left in this batch" % b["qty_remaining"], remaining=b["qty_remaining"])
+        conn.execute("UPDATE stock_batches SET qty_remaining=qty_remaining-? WHERE id=?", (qty, batch_id))
+        wh.sub(conn, b["warehouse_id"], product_id, qty)
+        return [(batch_id, qty, b["unit_cost_p"], b["warehouse_id"])]
+    day = today()
+    cost_default = conn.execute("SELECT cost_p FROM products WHERE id=?", (product_id,)).fetchone()["cost_p"]
+    batches = rows(conn.execute("SELECT * FROM stock_batches WHERE product_id=? AND qty_remaining>0 AND quarantined=0 ORDER BY id", (product_id,)))
+    if warehouse_id is not None:
+        batches = [b for b in batches if b["warehouse_id"] == warehouse_id]
+    fresh = sorted([b for b in batches if b["expiry_date"] and b["expiry_date"] >= day], key=lambda b: (b["expiry_date"], b["id"]))
+    undated = [b for b in batches if not b["expiry_date"]]
+    stale = sorted([b for b in batches if b["expiry_date"] and b["expiry_date"] < day], key=lambda b: (b["expiry_date"], b["id"]))
+    plan = [(b["id"], b["qty_remaining"], b["unit_cost_p"], b["warehouse_id"]) for b in fresh + undated]
+    plan += [(None, q, cost_default, w) for w, q in wh.unbatched_by_wh(conn, product_id, warehouse_id)]
+    plan += [(b["id"], b["qty_remaining"], b["unit_cost_p"], b["warehouse_id"]) for b in stale]
+    out, left = [], qty
+    for bid, avail, cost, wid in plan:
+        if left <= 0:
+            break
+        take = min(left, avail)
+        if take <= 0:
+            continue
+        if bid is not None:
+            conn.execute("UPDATE stock_batches SET qty_remaining=qty_remaining-? WHERE id=?", (take, bid))
+        wh.sub(conn, wid, product_id, take)
+        out.append((bid, take, cost if cost is not None else cost_default, wid))
+        left -= take
+    if left > 0:      # should not happen (on_hand >= batches + unbatched); never lose track of units
+        wid = warehouse_id if warehouse_id is not None else wh.default_id(conn)
+        wh.sub(conn, wid, product_id, left)
+        out.append((None, left, cost_default, wid))
+    return out
+
+
+def adjust_stock(conn, actor, product_id, delta, note=None, batch_id=None, warehouse_id=None):
+    try:
+        delta = whole(delta)
+    except (TypeError, ValueError):
+        raise ApiError(400, "invalid_qty", "Adjustment must be a whole number")
+    if delta == 0:
+        raise ApiError(400, "invalid_qty", "Adjustment cannot be zero")
+    if batch_id and delta > 0:
+        raise ApiError(400, "invalid_qty", "A batch can only be written off (negative change)")
+    with tx(conn):
+        bal = balance(conn, product_id)
+        wid = wh.resolve(conn, warehouse_id, must_be_active=delta > 0) if warehouse_id else None
+        if bal["on_hand"] + delta < bal["reserved"]:
+            raise ApiError(409, "below_reserved",
+                           "Cannot go below the reserved quantity (%d)" % bal["reserved"])
+        picks = []
+        if delta < 0:
+            picks = consume_stock(conn, product_id, -delta, int(batch_id) if batch_id else None, wid)
+        else:
+            wh.sync(conn, product_id)
+            wh.add(conn, wid or wh.default_id(conn), product_id, delta)
+        conn.execute("UPDATE inventory_balances SET on_hand=on_hand+? WHERE product_id=?", (delta, product_id))
+        move(conn, product_id, "adjust", delta, 0, "batch" if batch_id else None, batch_id, note, actor["id"])
+        mid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        if delta < 0:
+            value = -sum(q * (c or 0) for _b, q, c, _w in picks)
+        else:
+            value = delta * (conn.execute("SELECT COALESCE(cost_p,0) FROM products WHERE id=?", (product_id,)).fetchone()[0] or 0)
+        events.emit("adjust", conn, mid, value, "Stock adjustment" + (": %s" % note if note else ""))
+        allocations = allocate_backorders(conn, product_id) if delta > 0 else []
+        log_event(conn, actor["id"], "stock.adjust", "product", product_id, delta=delta, note=note, batch_id=batch_id)
+    return {"allocations": allocations}
+
+
+def restock_units(conn, product_id, item_batches, qty, ref_id, by):
+    """Put returned units back on the shelf: into the batches they were picked from (oldest pick first), the rest unbatched.
+    `item_batches` are invoice_item_batches rows. Caller guarantees qty is within what was sold."""
+    left = qty
+    back_to = {}
+    for ib in item_batches:
+        if left <= 0:
+            break
+        room = ib["qty"] - ib["returned_qty"]
+        take = min(room, left)
+        if take <= 0:
+            continue
+        conn.execute("UPDATE invoice_item_batches SET returned_qty=returned_qty+? WHERE id=?", (take, ib["id"]))
+        if ib["batch_id"]:
+            conn.execute("UPDATE stock_batches SET qty_remaining=qty_remaining+? WHERE id=?", (take, ib["batch_id"]))
+            b = conn.execute("SELECT warehouse_id FROM stock_batches WHERE id=?", (ib["batch_id"],)).fetchone()
+            back_to[b["warehouse_id"]] = back_to.get(b["warehouse_id"], 0) + take
+        left -= take
+    balance(conn, product_id)
+    wh.sync(conn, product_id)
+    for wid, q in back_to.items():
+        wh.add(conn, wid, product_id, q)
+    if qty - sum(back_to.values()) > 0:
+        wh.add(conn, wh.default_id(conn), product_id, qty - sum(back_to.values()))
+    conn.execute("UPDATE inventory_balances SET on_hand=on_hand+? WHERE product_id=?", (qty, product_id))
+    move(conn, product_id, "return", qty, 0, "credit_note", ref_id, None, by)
+
+
+# ---- batch views & alerts --------------------------------------------------
+def list_batches(conn, flt="active", limit=500):
+    day, soon = today(), None
+    soon = (dt.datetime.strptime(day, "%Y-%m-%d") + dt.timedelta(days=int(get_setting(conn, "expiry_alert_days", "60")))).strftime("%Y-%m-%d")
+    where = {"active": "b.qty_remaining>0", "expired": "b.qty_remaining>0 AND b.expiry_date<'%s'" % day,
+             "expiring": "b.qty_remaining>0 AND b.expiry_date>='%s' AND b.expiry_date<='%s'" % (day, soon),
+             "all": "1=1"}.get(flt, "b.qty_remaining>0")
+    out = rows(conn.execute(
+        """SELECT b.*, p.sku, p.name, p.sale_unit, r.code AS receipt_code, w.name AS warehouse_name
+           FROM stock_batches b JOIN products p ON p.id=b.product_id LEFT JOIN stock_receipts r ON r.id=b.receipt_id
+           LEFT JOIN warehouses w ON w.id=b.warehouse_id
+           WHERE %s ORDER BY b.expiry_date IS NULL, b.expiry_date, b.id LIMIT ?""" % where, (limit,)))
+    for b in out:
+        b["state"] = ("expired" if b["expiry_date"] < day else "expiring" if b["expiry_date"] <= soon else "ok") if b["expiry_date"] else "ok"
+        b["days_left"] = (dt.datetime.strptime(b["expiry_date"], "%Y-%m-%d") - dt.datetime.strptime(day, "%Y-%m-%d")).days if b["expiry_date"] else None
+    return out
+
+
+def check_batches(conn):
+    """Cron: tell the admins once per batch when it enters the alert window and once more when it has expired."""
+    days = int(get_setting(conn, "expiry_alert_days", "60"))
+    soon = (dt.datetime.strptime(today(), "%Y-%m-%d") + dt.timedelta(days=days)).strftime("%Y-%m-%d")
+    sent = []
+    with tx(conn):
+        admins = admin_ids(conn)
+        for b in rows(conn.execute(
+                """SELECT b.*, p.sku, p.name FROM stock_batches b JOIN products p ON p.id=b.product_id
+                   WHERE b.qty_remaining>0 AND b.expiry_date IS NOT NULL AND b.expiry_date<=?""", (soon,))):
+            payload = {"sku": b["sku"], "product": b["name"], "batch": b["batch_no"], "expiry": b["expiry_date"], "qty": b["qty_remaining"]}
+            if b["expiry_date"] < today():
+                if not b["expired_notified_at"]:
+                    notify_many(conn, admins, "batch_expired", payload, "#/inventory?tab=batches")
+                    conn.execute("UPDATE stock_batches SET expired_notified_at=?, expiry_notified_at=COALESCE(expiry_notified_at,?) WHERE id=?",
+                                 (now_iso(), now_iso(), b["id"]))
+                    sent.append("%s/%s expired" % (b["sku"], b["batch_no"]))
+            elif not b["expiry_notified_at"]:
+                notify_many(conn, admins, "batch_expiring", payload, "#/inventory?tab=batches")
+                conn.execute("UPDATE stock_batches SET expiry_notified_at=? WHERE id=?", (now_iso(), b["id"]))
+                sent.append("%s/%s expiring" % (b["sku"], b["batch_no"]))
+    return sent
+
+
+def set_min_level(conn, actor, product_id, min_level):
+    try:
+        level = whole(min_level)
+    except (TypeError, ValueError):
+        raise ApiError(400, "invalid_number", "Minimum level must be a whole number")
+    if not conn.execute("SELECT 1 FROM products WHERE id=?", (product_id,)).fetchone():
+        raise ApiError(404, "product_not_found", "Product not found")
+    balance(conn, product_id)
+    conn.execute("UPDATE inventory_balances SET min_level=? WHERE product_id=?", (min(max(level, 0), 10 ** 9), product_id))
+
+
+def receipts(conn, limit=50):
+    recs = rows(conn.execute(
+        """SELECT r.*, a.name AS by_name, w.name AS warehouse_name,
+                  (SELECT COALESCE(SUM(qty),0) FROM stock_receipt_items i WHERE i.receipt_id=r.id) AS units,
+                  (SELECT COUNT(*) FROM stock_receipt_items i WHERE i.receipt_id=r.id) AS lines
+           FROM stock_receipts r LEFT JOIN accounts a ON a.id=r.by_account_id LEFT JOIN warehouses w ON w.id=r.warehouse_id ORDER BY r.id DESC LIMIT ?""", (limit,)))
+    return recs
+
+
+def movements(conn, product_id, limit=100):
+    return rows(conn.execute(
+        """SELECT m.*, a.name AS by_name FROM stock_movements m LEFT JOIN accounts a ON a.id=m.by_account_id
+           WHERE m.product_id=? ORDER BY m.id DESC LIMIT ?""", (product_id, limit)))

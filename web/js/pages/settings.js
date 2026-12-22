@@ -1,0 +1,39 @@
+import { t } from '../i18n.js';
+import { api, errMsg } from '../api.js';
+import { h, btn, toast, confirmBox, svg } from '../ui.js';
+
+export default async function (view, params, ctx) {
+  ctx.setTitle(t('nav.settings'));
+  const { S } = ctx, s = await api.get('/settings');
+  const f = {};
+  const fld = (k, label, el, hint) => { f[k] = el; return h('label', { class: 'f' }, label, el, hint ? h('span', { class: 'hint' }, hint) : null); };
+  const num = (k, min, max) => h('input', { type: 'number', min, max, value: s[k], dir: 'ltr' });
+  f.vat = h('input', { type: 'checkbox', checked: s.vat_registered === '1' });
+
+  const save = async () => {
+    try {
+      const r = await api.put('/admin/settings', {
+        reservation_hold_days: f.hold.value, expiry_warning_hours: f.warn.value, invoice_terms_days: f.terms.value, vat_registered: f.vat.checked ? 1 : 0,
+        expiry_alert_days: f.exp.value, min_margin_pct: f.mm.value,
+        company_name: f.name.value, company_address: f.addr.value, company_phone: f.phone.value, company_vat_no: f.vatno.value,
+      });
+      S.settings = r; toast(t('common.saved'), 'ok');
+    } catch (e) { toast(errMsg(e), 'bad'); }
+  };
+
+  const devCard = S.dev ? h('div', { class: 'card stack' }, h('h2', {}, t('set.devTools')), h('div', { class: 'muted' }, t('set.devHelp')),
+    h('div', { class: 'row' },
+      btn(t('dev.runCron'), { icon: 'refresh', onclick: async () => { try { const r = await api.post('/dev/run-cron'); toast(t('set.cronResult', { a: r.expired.length, b: r.expiring_warned.length, c: r.overdue.length }) + (r.batch_alerts ? ' · ' + t('set.batchAlerts', { n: r.batch_alerts.length }) : ''), 'ok'); ctx.refreshBadge(); } catch (e) { toast(errMsg(e), 'bad'); } } }),
+      btn(t('set.reset'), { kind: 'danger', icon: 'trash', onclick: async () => { if (!await confirmBox(t('set.resetConfirm'), { danger: true })) return; try { await api.post('/dev/reset'); location.hash = ''; location.reload(); } catch (e) { toast(errMsg(e), 'bad'); } } }))) : null;
+
+  view.append(h('div', { class: 'stack' },
+    h('div', { class: 'card stack' }, h('h2', {}, t('set.rules')),
+      h('div', { class: 'grid g3' }, fld('hold', t('set.holdDays'), num('reservation_hold_days', 1, 60, 'hold'), t('set.holdHelp')),
+        fld('warn', t('set.warnHours'), num('expiry_warning_hours', 1, 240)), fld('terms', t('set.terms'), num('invoice_terms_days', 0, 365)),
+        fld('exp', t('set.expiryDays'), num('expiry_alert_days', 1, 365)), fld('mm', t('set.minMargin'), num('min_margin_pct', 0, 90))),
+      h('label', { class: 'check' }, f.vat, t('set.vat')), h('div', { class: 'muted small' }, t('set.vatHelp'))),
+    h('div', { class: 'card stack' }, h('h2', {}, t('set.company')),
+      h('div', { class: 'grid g2' }, fld('name', t('acc.business'), h('input', { value: s.company_name })), fld('addr', t('acc.address'), h('input', { value: s.company_address })),
+        fld('phone', t('acc.phone'), h('input', { value: s.company_phone, dir: 'ltr' })), fld('vatno', t('set.vatNo'), h('input', { value: s.company_vat_no || '', dir: 'ltr' })))),
+    h('div', {}, btn(t('common.save'), { kind: 'primary', icon: 'check', onclick: save })), devCard));
+}

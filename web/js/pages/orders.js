@@ -1,0 +1,88 @@
+import { t } from '../i18n.js';
+import { api, errMsg } from '../api.js';
+import { h, btn, money, badge, pill, toast, table, countdown, fmtDate, fmtDateTime, customerLabel, confirmBox, debounce, empty, clear, spinner, prodCell, pstack } from '../ui.js';
+
+export default async function (view, params, ctx) {
+  if (params.id) return detail(view, params.id, ctx);
+  ctx.setTitle(t('nav.orders'));
+  const { S } = ctx, staff = S.user.role !== 'customer';
+  const st = { status: params.query.get('status') || '', q: '' };
+  const list = h('div', {}), chips = h('div', { class: 'chips' });
+  const statuses = ['', 'active', 'backordered', 'converted', 'expired', 'cancelled'];
+
+  async function load() {
+    clear(chips).append(...statuses.map(s => h('button', { class: 'chip ' + (st.status === s ? 'on' : ''), onclick: () => { st.status = s; load(); } }, s ? t('order.' + s) : t('common.all'))));
+    clear(list).append(spinner());
+    const rows = await api.get('/reservations?' + new URLSearchParams({ status: st.status, q: st.q }));
+    clear(list);
+    if (!rows.length) return list.append(h('div', { class: 'card' }, empty('🧾', t('ord.none'))));
+    list.append(h('div', { class: 'card flush' }, table([
+      { label: t('ord.code'), render: r => h('b', {}, r.code, r.source === 'backorder' ? h('span', { class: 'muted small' }, ' ↩') : '') },
+      { label: t('ord.items'), render: r => pstack(r.thumb_skus, r.line_count) },
+      { label: t('ord.customer'), render: r => customerLabel(r) },
+      staff ? { label: t('ord.by'), render: r => r.creator_name } : null,
+      { label: t('ord.created'), render: r => fmtDate(r.created_at) },
+      { label: t('ord.expires'), render: r => { if (r.status !== 'active') return '—'; const c = countdown(r.expires_at); return h('span', { class: 'countdown ' + (c.soon ? 'soon' : '') }, c.text); } },
+      { label: t('ord.held'), render: r => `${r.units_held}/${r.units_requested}`, align: 'end' },
+      { label: t('ord.waiting'), render: r => r.units_waiting ? pill(r.units_waiting, 'warn') : '—', align: 'end' },
+      { label: t('ord.net'), render: r => money(r.net_p), align: 'end' },
+      { label: t('common.status'), render: r => badge('order', r.status) },
+    ].filter(Boolean), rows, { onRow: r => ctx.nav('orders/' + r.id) })));
+  }
+
+  view.append(h('div', { class: 'stack' }, h('div', { class: 'row' },
+    h('div', { class: 'grow', style: { minWidth: '200px' } }, h('input', { type: 'search', placeholder: t('ord.searchPh'), oninput: debounce(e => { st.q = e.target.value; load(); }, 250) })),
+    staff ? btn(t('nav.neworder'), { kind: 'primary', icon: 'plus', onclick: () => ctx.nav('new-order') }) : null), chips, list));
+  await load();
+}
+
+async function detail(view, id, ctx) {
+  const { S } = ctx, staff = S.user.role !== 'customer';
+  const o = await api.get('/reservations/' + id);
+  ctx.setTitle(o.code);
+  const c = o.status === 'active' ? countdown(o.expires_at) : null;
+  const vatOn = S.settings.vat_registered === '1';
+  const canAct = staff && (S.user.role === 'admin' || o.creator_account_id === S.user.id);
+  const act = (fn, msg) => async () => { try { await fn(); if (msg) toast(msg, 'ok'); ctx.refreshBadge(); ctx.reload(); } catch (e) { toast(errMsg(e), 'bad'); } };
+
+  const actions = h('div', { class: 'row' }, btn(t('common.back'), { onclick: () => ctx.nav('orders') }));
+  if (canAct && o.status === 'active') actions.append(btn(t('ord.convert'), { kind: 'primary', icon: 'invoices', onclick: async () => {
+    if (!await confirmBox(t('ord.convertConfirm', { total: money(o.total_p) }))) return;
+    try { const r = await api.post(`/reservations/${o.id}/convert-to-invoice`); toast(t('ord.invoiced', { code: r.code }), 'ok'); ctx.nav('invoices/' + r.invoice_id); } catch (e) { toast(errMsg(e), 'bad'); }
+  } }));
+  if (canAct && (o.status === 'active' || o.status === 'backordered')) actions.append(btn(t('ord.cancel'), { kind: 'danger', icon: 'x', onclick: async () => {
+    if (await confirmBox(t('ord.cancelConfirm'), { danger: true })) act(() => api.post(`/reservations/${o.id}/cancel`), t('ord.cancelled'))();
+  } }));
+  if (o.invoice_id) actions.append(btn(t('ord.viewInvoice', { code: o.invoice_code }), { icon: 'invoices', onclick: () => ctx.nav('invoices/' + o.invoice_id) }));
+  if (S.dev && S.user.role === 'admin' && o.status === 'active') actions.append(btn(t('dev.age'), { small: true, onclick: act(async () => { await api.post('/dev/age-reservation', { id: o.id, hours: 6 * 24 }); }, t('dev.aged')) }),
+    btn(t('dev.runCron'), { small: true, onclick: act(() => api.post('/dev/run-cron'), t('dev.cronDone')) }));
+
+  const lines = table([
+    { label: t('inv.product'), render: i => prodCell(i.sku, i.name, i.sku + ' · ' + (i.pack_desc || '')) },
+    { label: t('ord.requested'), render: i => i.qty_requested, align: 'end' },
+    { label: t('ord.reserved'), render: i => i.qty_reserved ? pill(i.qty_reserved, 'ok') : '—', align: 'end' },
+    { label: t('ord.waiting'), render: i => o.source === 'backorder' ? '—' : (i.qty_requested - i.qty_reserved ? pill(i.qty_requested - i.qty_reserved, 'warn') : '—'), align: 'end' },
+    { label: t('ord.unitPrice'), render: i => money(i.unit_price_p), align: 'end' },
+    { label: t('ord.lineTotal'), render: i => money(i.qty_reserved * i.unit_price_p), align: 'end' },
+  ], o.items);
+
+  const bo = o.backorders.length ? h('div', { class: 'card flush' }, h('div', { style: { padding: '16px 18px 0' } }, h('h2', {}, t('nav.backorders'))), table([
+    { label: t('ord.code'), render: b => b.code }, { label: t('inv.product'), render: b => h('span', { dir: 'ltr' }, b.name) },
+    { label: t('bo.needed'), render: b => b.qty_needed, align: 'end' }, { label: t('bo.allocated'), render: b => b.qty_allocated, align: 'end' },
+    { label: t('common.status'), render: b => badge('backorder', b.status) },
+  ], o.backorders)) : null;
+
+  view.append(h('div', { class: 'stack' }, actions,
+    o.status === 'backordered' ? h('div', { class: 'notice warn' }, t('ord.onlyBackorder')) : null,
+    o.status === 'expired' ? h('div', { class: 'notice bad' }, t('ord.expiredNote')) : null,
+    o.source === 'backorder' ? h('div', { class: 'notice ok' }, t('ord.fromBackorder', { code: o.source_code || '' })) : null,
+    h('div', { class: 'grid g2' },
+      h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, o.code), badge('order', o.status)),
+        h('dl', { class: 'kv' }, h('dt', {}, t('ord.customer')), h('dd', {}, customerLabel(o)), staff ? [h('dt', {}, t('ord.by')), h('dd', {}, o.creator_name)] : null,
+          h('dt', {}, t('ord.created')), h('dd', {}, fmtDateTime(o.created_at)), o.note ? [h('dt', {}, t('ord.note')), h('dd', {}, o.note)] : null)),
+      h('div', { class: 'card' }, c ? [h('div', { class: 'muted' }, t('ord.expiresIn')), h('div', { class: 'countdown ' + (c.soon ? 'soon' : ''), style: { fontSize: '34px' } }, c.text), h('div', { class: 'muted small' }, fmtDateTime(o.expires_at))] :
+        [h('div', { class: 'muted' }, t('ord.net')), h('div', { style: { fontSize: '30px', fontWeight: 800 } }, money(o.net_p))])),
+    h('div', { class: 'card flush' }, lines, h('div', { style: { padding: '14px 18px' } }, h('div', { class: 'sum num' },
+      h('div', {}, h('span', {}, t('ord.net')), h('span', {}, money(o.net_p))), vatOn ? h('div', {}, h('span', {}, t('ord.vat')), h('span', {}, money(o.vat_p))) : null,
+      h('div', { class: 'grand' }, h('span', {}, t('ord.total')), h('span', {}, money(o.total_p)))))), bo));
+}

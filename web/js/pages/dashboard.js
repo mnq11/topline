@@ -1,0 +1,144 @@
+import { t } from '../i18n.js';
+import { api } from '../api.js';
+import { h, btn, money, table, countdown, fmtDateTime, customerLabel, pill, empty, prodCell, pthumb, pstack } from '../ui.js';
+
+const tile = (label, value, { href, tone = '', sub } = {}) =>
+  h(href ? 'a' : 'div', { class: 'tile ' + tone, href }, h('div', { class: 'k' }, label), h('div', { class: 'v num' }, value), sub ? h('div', { class: 's' }, sub) : null);
+
+const handlerRole = r => ['admin', 'accountant'].includes(r);
+
+const ptile = (p, sub, href = '#/catalog') => h('a', { class: 'ptile', href },
+  pthumb(p.sku, 'xl'), h('b', { dir: 'ltr' }, p.name), sub != null ? h('span', { class: 'muted num' }, sub) : null);
+const strip = (title, tiles) => tiles.length ? h('div', { class: 'stack', style: { gap: '4px' } }, h('h2', {}, title), h('div', { class: 'pstrip' }, tiles)) : null;
+
+// picture strips: on offer, order again, running low, or a taste of each category
+async function productStrips(role, d) {
+  let products = [];
+  try { products = await api.get('/products'); } catch (e) { return []; }
+  const out = [], bySku = new Map(products.map(p => [p.sku, p]));
+  const offers = products.filter(p => p.price_source && p.price_source !== 'base').slice(0, 14);
+  if (offers.length) out.push(strip(t('dash.onOffer'), offers.map(p => ptile(p, money(p.unit_price_p)))));
+  if (['customer', 'distributor', 'admin'].includes(role)) {
+    try {
+      const skus = [];
+      for (const o of (await api.get('/reservations')).slice(0, 6)) for (const s of String(o.thumb_skus || '').split(',')) if (s && !skus.includes(s)) skus.push(s);
+      const again = skus.map(s => bySku.get(s)).filter(Boolean).slice(0, 14);
+      if (again.length) out.push(strip(t('dash.orderAgain'), again.map(p => ptile(p, money(p.unit_price_p)))));
+    } catch (e) { /* optional */ }
+  }
+  if (['warehouse', 'admin'].includes(role) && d.low_stock && d.low_stock.length) {
+    out.push(strip(t('dash.runningLow'), d.low_stock.slice(0, 14).map(r => ptile(r, t('inv.available') + ': ' + r.available, '#/inventory?filter=low'))));
+  }
+  if (!out.length || role === 'accountant' || role === 'warehouse') {
+    const seen = new Set(), pick = [];
+    for (const p of products) if (!seen.has(p.category) && pick.length < 14) { seen.add(p.category); pick.push(p); }
+    out.push(strip(t('dash.newItems'), pick.map(p => ptile(p, p.pack_desc || ''))));
+  }
+  return out.filter(Boolean);
+}
+
+export default async function (view, p, ctx) {
+  ctx.setTitle(t('nav.dashboard'));
+  const { S } = ctx;
+  const d = await api.get('/dashboard');
+  const role = S.user.role;
+  const out = [];
+
+  if (S.user.must_change_password) {
+    out.push(h('div', { class: 'notice warn row between' }, t('dash.tempPassword'), btn(t('user.changePassword'), { small: true, onclick: ctx.changePassword })));
+  }
+  const sells = ['admin', 'distributor'].includes(role), stockRole = ['admin', 'warehouse'].includes(role);
+  out.push(h('div', { class: 'row between' }, h('h2', {}, t('dash.welcome', { name: S.user.business_name || S.user.name })),
+    sells || stockRole ? h('div', { class: 'row' },
+      sells ? btn(t('nav.neworder'), { kind: 'primary', icon: 'plus', onclick: () => ctx.nav('new-order') }) : null,
+      stockRole ? btn(t('inv.receive'), { icon: 'inventory', onclick: () => ctx.nav('inventory?receive=1') }) : null) : null));
+  if (role === 'driver') {
+    const ds = await api.get('/deliveries/summary');
+    out.push(h('div', { class: 'grid g3' }, tile(t('dl.todayOpen'), ds.today_open, { href: '#/deliveries', tone: ds.today_open ? 'warn' : '' }), tile(t('dl.outNow'), ds.out_now, { href: '#/deliveries' }), tile(t('dl.todayDone'), ds.today_done, { tone: 'ok' })));
+    out.push(h('div', { class: 'notice' }, t('dash.driverHelp')));
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      const stops = (await api.get(`/deliveries?from=${day}&to=${day}`)).filter(s => ['planned', 'out'].includes(s.status)).sort((a, b) => a.seq - b.seq);
+      if (stops.length) out.push(h('div', { class: 'stack', style: { gap: '8px' } }, h('h2', {}, t('dl.todayOpen')),
+        stops.map(s => h('a', { class: 'card row between', href: '#/deliveries/' + s.id, style: { color: 'inherit' } }, h('div', {}, h('b', {}, `${s.seq}. ${s.customer_name}`), h('div', { class: 'muted small' }, s.ship_to)), pstack(s.thumb_skus)))));
+    } catch (e) { /* optional */ }
+    view.append(h('div', { class: 'stack' }, out));
+    return;
+  }
+
+  const tiles = [tile(t('dash.activeOrders'), d.active_orders, { href: '#/orders?status=active' })];
+  if (role !== 'customer' && role !== 'accountant') tiles.push(tile(t('dash.backorderUnits'), d.backorder_units, { href: '#/backorders', tone: d.backorder_units ? 'warn' : '', sub: t('dash.lines', { n: d.backorder_lines }) }));
+  else tiles.push(tile(t('dash.waitingUnits'), d.waiting_units, { href: '#/orders', tone: d.waiting_units ? 'warn' : '' }));
+  if (role !== 'warehouse') {
+    tiles.push(tile(t('dash.outstanding'), money(d.outstanding_p), { href: '#/invoices?status=open', sub: t('dash.openInvoices', { n: d.open_invoices }) }));
+    tiles.push(tile(t('dash.overdue'), money(d.overdue_p), { href: '#/invoices?status=overdue', tone: d.overdue_p ? 'bad' : 'ok' }));
+  }
+  if (role === 'accountant' && d.payables) {
+    tiles.push(tile(t('dash.owedSuppliers'), money(d.payables.owed_p), { href: '#/purchasing/bills', sub: t('dash.billsOpen', { n: d.payables.open_bills }) }));
+    tiles.push(tile(t('dash.billsOverdue'), money(d.payables.overdue_p), { href: '#/purchasing/bills', tone: d.payables.overdue_p ? 'bad' : 'ok', sub: t('dash.dueWeek', { amount: money(d.payables.due_week_p) }) }));
+  }
+  if (role === 'accountant') tiles.push(tile(t('dash.unconfirmed'), d.unconfirmed_prices, { tone: d.unconfirmed_prices ? 'warn' : '', sub: t('dash.unconfirmedHint') }));
+  if (stockRole) {
+    if (role === 'admin') tiles.push(tile(t('dash.pending'), d.pending_approvals, { href: '#/accounts?tab=pending', tone: d.pending_approvals ? 'warn' : '' }));
+    if (d.batches_expiring != null) {
+      tiles.push(tile(t('dash.batchesExpiring'), d.batches_expiring, { href: '#/inventory?tab=batches&bf=expiring', tone: d.batches_expiring ? 'warn' : '' }));
+      tiles.push(tile(t('dash.batchesExpired'), d.batches_expired, { href: '#/inventory?tab=batches&bf=expired', tone: d.batches_expired ? 'bad' : '' }));
+      if (role === 'admin') tiles.push(tile(t('dash.unconfirmed'), d.unconfirmed_prices, { href: '#/pricing', tone: d.unconfirmed_prices ? 'warn' : '', sub: t('dash.unconfirmedHint') }));
+    }
+    tiles.push(tile(t('dash.outOfStock'), d.stock.out_of_stock, { href: '#/inventory?filter=out', tone: d.stock.out_of_stock ? 'warn' : '', sub: t('dash.ofProducts', { n: d.stock.products }) }));
+  } else if (role === 'distributor') {
+    tiles.push(tile(t('dash.customers'), d.customers.n, { href: '#/accounts', sub: d.customers.pending ? t('dash.pendingN', { n: d.customers.pending }) : '' }));
+  }
+  if (stockRole) {
+    try { const ds = await api.get('/deliveries/summary'); tiles.push(tile(t('dl.todayOpen'), ds.today_open, { href: '#/deliveries', tone: ds.late ? 'bad' : '', sub: ds.late ? t('dl.lateN', { n: ds.late }) : t('dl.outN', { n: ds.out_now }) })); } catch (e) { /* optional */ }
+    try { const fs = await api.get('/fleet/summary'); tiles.push(tile(t('dash.fleetDue'), fs.alerts, { href: '#/fleet/alerts', tone: fs.overdue ? 'bad' : fs.alerts ? 'warn' : '' })); } catch (e) { /* no fleet access */ }
+    if (['admin', 'warehouse'].includes(role)) {
+      try { const w = await api.get('/warehouse/summary'); tiles.push(tile(t('dash.toPick'), w.pick_open + w.pick_picking + w.pick_to_pack, { href: '#/warehouseops', tone: w.exceptions_open ? 'warn' : '', sub: w.exceptions_open ? t('wo.excN', { n: w.exceptions_open }) : t('wo.unpickedN', { n: w.invoices_unpicked }) })); } catch (e) { /* optional */ }
+    }
+    if (role !== 'driver') {
+      try { const q = await api.get('/quality/summary'); tiles.push(tile(t('dash.quality'), q.nc_open, { href: '#/quality', tone: q.zones_out || q.recalls_active ? 'bad' : q.nc_open || q.zones_stale ? 'warn' : '', sub: q.zones_out ? t('qa.zonesOutN', { n: q.zones_out }) : '' })); } catch (e) { /* optional */ }
+    }
+    if (['admin', 'accountant'].includes(role)) {
+      try { const hs = await api.get('/hr/summary'); if (hs.leave_pending) tiles.push(tile(t('dash.leaveReview'), hs.leave_pending, { href: '#/hr/leave', tone: 'warn' })); } catch (e) { /* optional */ }
+    }
+    if (['admin', 'warehouse', 'accountant'].includes(role)) {
+      try { const ps = await api.get('/production/report?days=30'); if (ps.planned) tiles.push(tile(t('dash.prodPlanned'), ps.planned, { href: '#/production' })); } catch (e) { /* optional */ }
+    }
+    if (role === 'admin') {
+      try { const ws = await api.get('/whatsapp/summary'); if (ws.new) tiles.push(tile(t('dash.waNew'), ws.new, { href: '#/whatsapp', tone: 'warn' })); } catch (e) { /* optional */ }
+    }
+    if (role === 'admin' || role === 'accountant') {
+      try { const cf = await api.get('/cashflow?weeks=13'); if (cf.shortfall) tiles.push(tile(t('dash.cashShort'), t('cf.weekN', { n: cf.first_negative_week + 1 }), { href: '#/cashflow', tone: 'bad', sub: money(cf.lowest.balance_p) })); } catch (e) { /* optional */ }
+    }
+    if (role !== 'driver' && role !== 'warehouse') {
+      try { const ss = await api.get('/support/summary'); const open = handlerRole(role) ? ss.open + ss.pending : ss.open; if (open) tiles.push(tile(t('dash.tickets'), open, { href: '#/support', tone: ss.breached ? 'bad' : '', sub: ss.breached ? t('sup.breached') + ': ' + ss.breached : '' })); } catch (e) { /* optional */ }
+    }
+    try { const ms = await api.get('/maintenance/summary'); tiles.push(tile(t('dash.jobsOpen'), ms.opened + ms.in_progress, { href: '#/maintenance', tone: ms.overdue ? 'bad' : '', sub: ms.overdue ? t('mt.overdue') + ': ' + ms.overdue : '' })); } catch (e) { /* no maintenance access */ }
+  }
+
+  out.push(h('div', { class: 'grid g3' }, tiles));
+  out.push(...await productStrips(role, d));
+
+  if (role !== 'customer' && role !== 'accountant') {
+    out.push(h('div', { class: 'card flush' },
+      h('div', { style: { padding: '16px 18px 4px' } }, h('h2', {}, t('dash.expiring')), h('div', { class: 'muted small' }, t('dash.expiringHint'))),
+      d.expiring.length ? table([
+        { label: t('ord.code'), render: r => h('a', { href: '#/orders/' + r.id }, r.code) },
+        { label: t('ord.customer'), render: r => customerLabel(r) },
+        { label: t('ord.held'), render: r => r.units_held, align: 'end' },
+        { label: t('ord.expires'), render: r => { const c = countdown(r.expires_at); return h('span', { class: 'countdown ' + (c.soon ? 'soon' : '') }, c.text, ' ', h('span', { class: 'muted small' }, fmtDateTime(r.expires_at))); } },
+      ], d.expiring, { onRow: r => ctx.nav('orders/' + r.id) }) : empty('✓', t('dash.noneExpiring'))));
+  }
+  if (stockRole) {
+    out.push(h('div', { class: 'card flush' },
+      h('div', { style: { padding: '16px 18px 4px' } }, h('h2', {}, t('dash.lowStock'))),
+      d.low_stock.length ? table([
+        { label: t('inv.sku'), render: r => r.sku },
+        { label: t('inv.product'), render: r => prodCell(r.sku, r.name, null, { size: 'lg' }) },
+        { label: t('inv.available'), render: r => pill(r.available, r.available <= 0 ? 'bad' : 'warn'), align: 'end' },
+        { label: t('inv.backordered'), render: r => r.backordered || '—', align: 'end' },
+        { label: t('inv.minLevel'), render: r => r.min_level, align: 'end' },
+      ], d.low_stock, { onRow: () => ctx.nav('inventory?filter=low') }) : empty('✓', t('dash.stockOk'))));
+  }
+  view.append(h('div', { class: 'stack' }, out));
+}

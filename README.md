@@ -1,0 +1,124 @@
+# Topline — wholesale ordering and operations platform (development build)
+
+Topline Trading & Distribution Ltd (Birmingham, UK). Python 3 standard library only + SQLite (WAL) + a vanilla JavaScript front-end. No installs, no build step.
+GBP, UK VAT, Arabic (RTL, default) and English, responsive, installable as an app (PWA).
+
+## Run
+
+```
+python server/app.py          # or run.bat (Windows) / ./run.sh (macOS, Linux)
+```
+
+Open the address the server prints (http://localhost:8080, or the nearest free port above it if 8080 is busy or blocked, e.g. WinError 10013 on Windows). `/` is the public front page of the company; the ordering system itself is at `/app` (its login button is on the front page). The first start creates `data/topline.db`, loads the catalogue (157 products with photos) and demo data.
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | admin@topline.test | Admin123! |
+| Distributor | dist1@topline.test / dist2@topline.test | Dist123! |
+| Customer | cust1@topline.test … cust4@topline.test | Cust123! (cust3 is pending approval) |
+| Warehouse keeper | wh1@topline.test | Wh123! |
+| Accountant | acc1@topline.test | Acc123! |
+| Driver | drv1@topline.test | Drv123! |
+
+These are demo logins for a development run only. Reset demo data: Settings → Development tools (admin), or `python server/seed.py --reset`.
+Tests: `python -m unittest discover -s tests` (280 tests).
+
+Environment variables are listed in **docs/DEPLOY.md** (production mode, HTTPS, backups, SMTP, WhatsApp, health checks, Docker/Caddy).
+Do not expose a development run to the internet.
+
+## What is built
+
+**Sales and stock**
+- Catalogue with per-account prices (base < role rule < account rule, quantity tiers, validity dates), hidden products, printable catalogue, CSV export, Excel price template and import.
+- Orders = hard stock **reservation** for 7 days; a shortfall becomes a **backorder** served first-in-first-out. Convert to an invoice before expiry.
+- Batches and expiry (FEFO), expiry alerts, write-off, multiple warehouses and transfers, minimum levels, full movement ledger.
+- Invoices, partial payments, credit notes (returns, VAT reversed, restock), customer statements, credit limits, receivables ageing, sales reports.
+- Cash-and-carry **POS**: shifts with counted cash, barcode scan, cash/card/mixed, receipt, same invoice and ledger path as other sales.
+- **WhatsApp orders**: webhook stores customer messages and reads product lines with plain rules (no AI service); staff confirm each one.
+- **CRM** (leads, tasks, customers gone quiet) and **support tickets** with SLA timers.
+
+**Purchasing, costs, accounting**
+- Suppliers, purchase orders, partial receipts, supplier bills and payments, payables ageing.
+- Container landed cost (freight, duty, clearance spread by value or quantity) and margins.
+- Double-entry ledger posted automatically, trial balance, P&L, balance sheet, UK **VAT return** (9 boxes), bank statement import and matching, period lock, manual journals.
+- **13-week cash-flow forecast** from receivables, payables, salaries and planned items.
+
+**Operations**
+- Deliveries, drivers, route sheets, proof of delivery; **fleet** (mileage, fuel, service dates) and **maintenance** work orders for assets.
+- Warehouse operations: barcodes, pick lists, exceptions, stocktakes, replenishment suggestions.
+- **Quality and cold chain**: storage zones, temperature logs with automatic non-conformances, batch trace, recall, HACCP records.
+- **Repacking / production** with recipes (BOM), yield and cost roll-up; **HR** (employees, leave, attendance, payroll records).
+
+**Platform**
+- Roles: admin, distributor, customer, warehouse, accountant, driver. Staff see only their own modules.
+- Notifications (in app, email, WhatsApp) through an outbox; password reset; audit log; backups; `/healthz` and `/readyz`.
+- **Connections**: API keys, read-only BI datasets for Power BI / Excel, sensor ingest, Xero / QuickBooks CSV and UBL XML exports, data-quality check, CSV import wizards (customers, suppliers, opening stock).
+
+## Layout
+
+```
+server/      app.py (HTTP + REST /api/v1) · db.py · auth.py · one module per domain (orders, inventory, billing, accounting, ...)
+server/migrations/       001 … 015 (applied automatically, in order)
+seed/        products.csv · categories.json · (photos: web/media/products)
+web/         landing.html (public front page, served at /) · index.html (the system, served at /app) · manifest · sw.js · css/ (app, landing) · js/ (app, ui, api, i18n, zoompic, landing, pages/*) · media/ (products, cutouts, brand)
+tools/       make_cutouts.py (builds web/media/cutouts/*.webp from the product photos; needs Pillow + numpy, not needed to run the system)
+templates/   topline-price-template.xlsx
+tests/       python -m unittest discover -s tests
+docs/        DEPLOY.md · SERVICES_PLAN.md (what was built from the reference list, and what was deliberately not)
+```
+
+## Limits you should know about
+
+- **Prices are demo values** until you import the filled price sheet; the Data check page lists products still on placeholder prices.
+- **VAT rates** per product are proposals. Confirm them with an accountant. Enter the company VAT number in Settings.
+- **Payroll** records are entered by hand. PAYE, National Insurance and RTI filing are not done here, and NI numbers and bank details are deliberately not stored.
+- **HMRC Making Tax Digital**: the 9-box return and a file are produced; filing needs HMRC credentials and is not live.
+- Email and WhatsApp need the business's own SMTP and WhatsApp Business accounts (environment variables only). WhatsApp messages outside the 24-hour window need an approved template.
+- Hardware (GPS trackers, temperature loggers) connects through generic authenticated APIs; each vendor still needs a small adapter. Temperature readings can also be entered by hand.
+- Fleet and maintenance costs are not posted to the ledger automatically. Production labour is recorded for reporting only.
+- The POS records card payments by hand (no card-terminal link). A failure part-way through a till sale can leave an issued, partly paid invoice that shows in receivables.
+- A backup stored on the same disk is lost with the disk: copy backups off-site.
+- The Docker image has not been built in the development environment; test it on the target server.
+- Not built on purpose: multi-company, serial numbers, 3PL billing, ETA/ZATCA e-invoicing, outbound webhooks (use the BI API to pull data instead).
+
+## Brand identity
+
+The logo and colours come from the company catalogue (`Topline cat (JUNE)`):
+logo green `#0c773f`, deep green `#024522`, bright green `#03944b`, black text, Roboto type.
+Assets live in `web/media/brand/` (`logo.png`, `logo-white.png`, `mark.png`, favicons, `shapes.svg`) and
+`web/media/icon-*.png` (PWA icons); the font is `web/fonts/roboto-latin.woff2` (SIL OFL licence next to it).
+Colour tokens are the `--g*` variables at the top of `web/css/app.css`; printed documents share one header and
+stylesheet in `server/exports.py` (`CSS`, `_head`), which embeds the logo so saved PDFs keep it.
+
+## UX / accessibility audit
+
+`tests/ux/` holds an optional Playwright audit (see `tests/ux/README.md`): every page for every role in Arabic and English at
+phone, tablet and desktop widths, plus ~95 journey and accessibility checks (keyboard focus, dialogs, contrast, ordering,
+printed documents, PWA, offline). Last run: 504 page loads, 0 errors; 97 of 97 journey checks pass.
+
+## Product pictures
+Every place a product appears shows its photo (`/media/products/<SKU>.webp`, falling back to 📦): catalogue (click to enlarge), new order, orders list and detail, backorders, inventory and batches, warehouse ops (pick, count, exceptions, labels, scan lookup), transfers, purchasing, production, deliveries and driver stops, till (POS), costing, pricing, quality traceability, WhatsApp orders, dashboards (offers / order again / running low strips), and the login screen. Product pickers show a live preview of the chosen item.
+Shared helpers live in `web/js/ui.js` (`pthumb`, `prodCell`, `pstack`, `withPreview`). **Invoices, credit notes, statements and the thermal POS receipt deliberately carry no product pictures**; the delivery note does.
+
+## Barcodes
+- **Reading:** any scanner that types like a keyboard (USB / Bluetooth). Works in the till, picking, stocktake counts, receiving goods and the *Barcodes & scan* lookup. The scanner reads the symbol; the server understands what it typed.
+- **Two codes per product:** *unit* (the piece, e.g. EAN-13) and *carton* (e.g. ITF-14 / GTIN-14). SKU also works. Either code finds the product; stock and prices stay per sale unit (carton).
+- **Check digits:** EAN-8, UPC-A, EAN-13 and 14-digit codes are refused when the last digit is wrong (the error says what it should be). Free-text codes (4-40 letters/digits/dashes) are accepted as they are. A stored code that is already wrong is flagged, not blocked.
+- **GS1-128 / GS1 DataMatrix text:** `(01)GTIN(17)YYMMDD(10)BATCH(37)COUNT`, with or without the `]C1` prefix and group-separator characters. Receiving goods fills product, batch, expiry date and quantity from one scan; scanning the same label again adds to the same line. Day `00` means end of month. Plain EAN scans are never mistaken for GS1 data.
+- **Rack locations:** scanning a rack code (e.g. `A1-03`) in the lookup lists its products.
+- **Labels (print):** select products in *Warehouse ops -> Barcodes & scan -> Print labels*: unit, carton or rack labels on an A4 sheet (3 x 7), a 62 x 29 mm roll (Brother) or a 100 x 50 mm roll (Zebra). The browser print dialog sends them to your label printer. Drawn symbols: EAN-13, EAN-8, UPC-A, ITF-14 (with bearer frame), Code 128; tests decode them with an independent reader.
+- **Not included:** QR / DataMatrix *drawing*, camera scanning, pallet (SSCC) records, per-batch labels, piece-level selling (quantities are in cartons/sacks/boxes).
+
+## Public front page (`/`)
+
+A bilingual (Arabic RTL default / English), responsive, accessible company page: hero with a cover-flow of cut-out products, numbers, about, a range explorer (a category's products with hover zoom), why-us, how ordering works, contact (call and WhatsApp links built from the phone numbers in Settings, address, VAT number if set) and a sign-in button that becomes "Open my dashboard" for a signed-in visitor.
+- Arabic text is in `web/landing.html`; English is the table at the top of `web/js/landing.js`. The language choice is shared with the system (`topline.lang`).
+- Data comes from `GET /api/v1/public/landing` (no login): company details from Settings, counts, one lead product per category and the showcase list (`SHOWCASE` in `server/app.py`). It carries no prices, stock or customer data.
+- Old links such as `/#/dashboard` are forwarded to `/app#/dashboard`. The PWA starts at `/app`.
+- Needs no WebGL (plain images and CSS), honours "reduce motion", has no inline scripts and loads nothing from other hosts (CSP `script-src 'self'`).
+
+## Product pictures (cut-outs and zoom)
+
+The product photos are cut out of their white background into transparent WebP files (`web/media/cutouts/<SKU>.webp`, made by `python tools/make_cutouts.py`; run it again after adding or replacing a photo). The front page shows them as floating products with soft shadows: a cover-flow carousel in the hero (arrows, swipe, auto-advance that pauses on hover and stops with "reduce motion") and a category explorer (the category's products as a thumbnail row, move the pointer over the picture to zoom, tap on touch screens). In the catalogue, opening a product shows the photo with the same hover/tap zoom.
+
+A 3D turntable was tried and dropped: a single front photo cannot give a true back or sides, and photos of each product from other angles are not available (and third-party photos need licences). If the business later has real multi-angle photos or GLB files per SKU, they can be added as a gallery.

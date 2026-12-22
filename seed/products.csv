@@ -1,0 +1,158 @@
+﻿sku,name,category,pack_desc,units_per_carton,sale_unit,base_price_gbp,vat_rate,min_level,notes,image
+EN-001,Shark Energy Drink,energy-drinks,250ml x 24 pcs,24,carton,13.20,20,10,,/media/products/EN-001.webp
+EN-002,Clickz Energy Drink,energy-drinks,250ml x 24 pcs,24,carton,13.20,20,10,,/media/products/EN-002.webp
+EN-003,Sting Energy Drink,energy-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/EN-003.webp
+JU-001,Rani Guava Juice,fruit-juice,250ml x 30 pcs,30,carton,13.50,20,10,,/media/products/JU-001.webp
+JU-002,Rani Mix Juice,fruit-juice,250ml x 30 pcs,30,carton,13.50,20,10,,/media/products/JU-002.webp
+JU-003,Rani Orange Juice,fruit-juice,250ml x 30 pcs,30,carton,13.50,20,10,,/media/products/JU-003.webp
+JU-004,Rani Float Peach Juice,fruit-juice,250ml x 30 pcs,30,carton,15.00,20,10,,/media/products/JU-004.webp
+JU-005,Rani Mango Juice,fruit-juice,250ml x 30 pcs,30,carton,13.50,20,10,,/media/products/JU-005.webp
+JU-006,Rani Float Pineapple Juice,fruit-juice,250ml x 30 pcs,30,carton,15.00,20,10,,/media/products/JU-006.webp
+JU-007,Rani Float Apple Mix Juice,fruit-juice,250ml x 30 pcs,30,carton,15.00,20,10,,/media/products/JU-007.webp
+JU-008,Yemeni Mango Juice,fruit-juice,200ml x 27 pcs,27,carton,10.30,20,10,,/media/products/JU-008.webp
+JU-009,Yemeni Guava Juice,fruit-juice,200ml x 27 pcs,27,carton,10.30,20,10,,/media/products/JU-009.webp
+JU-010,Marhaba Mixed Fruit,fruit-juice,700ml x 12 pcs,12,carton,16.80,20,10,,/media/products/JU-010.webp
+JU-011,Dico Mango Juice,fruit-juice,250ml x 24 pcs,24,carton,9.60,20,10,,/media/products/JU-011.webp
+JU-012,Hana Guava Juice,fruit-juice,250ml x 24 pcs,24,carton,9.60,20,10,,/media/products/JU-012.webp
+JU-013,Hana Mango Juice,fruit-juice,250ml x 24 pcs,24,carton,9.60,20,10,,/media/products/JU-013.webp
+JU-014,Shani Fruit Drink,fruit-juice,500ml x 12 pcs,12,carton,9.60,20,10,,/media/products/JU-014.webp
+SD-001,Rita Berry Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-001.webp
+SD-002,Rita Lemon and Mint Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-002.webp
+SD-003,Rita Apple Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-003.webp
+SD-004,Rita Mojito Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-004.webp
+SD-005,Rita Blue Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-005.webp
+SD-006,Rita Mix Berries Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-006.webp
+SD-007,Rita Red Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-007.webp
+SD-008,Rita Candy Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-008.webp
+SD-009,Rita Passion Glass,soft-drinks,250ml x 24 pcs,24,carton,14.40,20,10,,/media/products/SD-009.webp
+SD-010,Jimi Cola,soft-drinks,240ml x 30 pcs,30,carton,12.60,20,10,,/media/products/SD-010.webp
+SD-011,Jimi Orange,soft-drinks,240ml x 30 pcs,30,carton,12.60,20,10,,/media/products/SD-011.webp
+SD-012,Jimi Citrus Zero Sugar,soft-drinks,240ml x 30 pcs,30,carton,12.60,20,10,,/media/products/SD-012.webp
+SD-013,Rita Red (can),soft-drinks,240ml x 30 pcs,30,carton,13.50,20,10,,/media/products/SD-013.webp
+SD-014,Rita Mojito (can),soft-drinks,240ml x 30 pcs,30,carton,13.50,20,10,,/media/products/SD-014.webp
+SD-015,Rita Blue (can),soft-drinks,240ml x 30 pcs,30,carton,13.50,20,10,,/media/products/SD-015.webp
+SD-016,Rita Lemon and Mint (can),soft-drinks,240ml x 30 pcs,30,carton,13.50,20,10,,/media/products/SD-016.webp
+SD-017,Rita Candy (can),soft-drinks,240ml x 30 pcs,30,carton,13.50,20,10,,/media/products/SD-017.webp
+SD-018,Rita Mixed Berries (can),soft-drinks,240ml x 30 pcs,30,carton,13.50,20,10,,/media/products/SD-018.webp
+SD-019,Rita Passion Fruit (can),soft-drinks,240ml x 30 pcs,30,carton,13.50,20,10,,/media/products/SD-019.webp
+SD-020,Rita Berry (can),soft-drinks,240ml x 30 pcs,30,carton,13.50,20,10,,/media/products/SD-020.webp
+SD-021,Big Cola,soft-drinks,200ml x 24 pcs,24,carton,9.10,20,10,,/media/products/SD-021.webp
+SD-022,Big Orange,soft-drinks,200ml x 24 pcs,24,carton,9.10,20,10,,/media/products/SD-022.webp
+SD-023,Big Melon,soft-drinks,200ml x 24 pcs,24,carton,9.10,20,10,,/media/products/SD-023.webp
+SD-024,Big Red Berry,soft-drinks,200ml x 24 pcs,24,carton,9.10,20,10,,/media/products/SD-024.webp
+SD-025,Big Lemonade,soft-drinks,200ml x 24 pcs,24,carton,9.10,20,10,,/media/products/SD-025.webp
+SD-026,Big Tangerine,soft-drinks,200ml x 24 pcs,24,carton,9.10,20,10,,/media/products/SD-026.webp
+SD-027,Big Cola 1.25L,soft-drinks,6 pcs x 1250ml,6,carton,7.20,20,10,,/media/products/SD-027.webp
+SD-028,Mirinda Orange,soft-drinks,500ml x 12 pcs,12,carton,9.00,20,10,,/media/products/SD-028.webp
+GH-001,Kamaria Ghee,ghee,12pcs x 900gm,12,carton,51.60,0,10,,/media/products/GH-001.webp
+GH-002,Mountain Ghee,ghee,6pcs x 500gm,6,carton,19.20,0,10,,/media/products/GH-002.webp
+GH-003,Al Bint Ghee Butter Flavour,ghee,12pcs x 900gm,12,carton,49.20,0,10,,/media/products/GH-003.webp
+GH-004,Al Bint Ghee Fenugreek Flavour,ghee,12pcs x 900gm,12,carton,49.20,0,10,,/media/products/GH-004.webp
+TE-001,Al Kbous Black Tea,tea,100 bags,,carton,50.40,0,10,Units per carton not stated in catalogue,/media/products/TE-001.webp
+TE-002,Al-Kbous Loose Tea 227g,tea,227g,,carton,45.60,0,10,Units per carton not stated in catalogue,/media/products/TE-002.webp
+TE-003,Al-Kbous Loose Tea 450gm,tea,450gm,,carton,81.60,0,10,Units per carton not stated in catalogue,/media/products/TE-003.webp
+TE-004,Al Kbous Green Tea,tea,100 bags,,carton,55.20,0,10,Units per carton not stated in catalogue,/media/products/TE-004.webp
+BN-001,Al Hana Red Kidney Beans,beans,24 pcs x 400gm,24,carton,16.80,0,10,,/media/products/BN-001.webp
+BN-002,California Garden Fava Beans Lebanese,beans,24 pcs x 400gm,24,carton,16.30,0,10,,/media/products/BN-002.webp
+BN-003,California Garden Fava Beans,beans,24 pcs x 400gm,24,carton,14.40,0,10,,/media/products/BN-003.webp
+BN-004,California Garden Fava Beans Recette,beans,24 pcs x 400gm,24,carton,16.30,0,10,,/media/products/BN-004.webp
+BN-005,California Garden Fava Beans Saudi,beans,24 pcs x 400gm,24,carton,16.30,0,10,,/media/products/BN-005.webp
+BI-001,Teashop Abuwalad Sandwich Biscuits,biscuits,48pcs x 115gm,48,carton,19.20,0,10,,/media/products/BI-001.webp
+BI-002,Teashop Ma'amoul Cookies with Date,biscuits,35gm x 12 pcs x 6,72,carton,20.20,0,10,,/media/products/BI-002.webp
+BI-003,California Garden Biscuits,biscuits,35gm x 12 pcs x 6,72,carton,20.20,0,10,Catalogue label reads 'Fava Beans' – please verify product name,/media/products/BI-003.webp
+CH-001,Puck Spread Cheese 910g,cheese-spread,910g,,carton,31.20,0,10,Units per carton not stated in catalogue,/media/products/CH-001.webp
+CH-002,Puck Spread Cheese 500g,cheese-spread,500g,,carton,18.60,0,10,Units per carton not stated in catalogue,/media/products/CH-002.webp
+CH-003,Puck Spread Cheese,cheese-spread,size not stated,,carton,12.00,0,10,Pack size not stated in catalogue; Units per carton not stated in catalogue,/media/products/CH-003.webp
+SP-001,Mawada Adni Eshar Lime Pickle,sauces-pickles,24 x 330ml,24,carton,36.00,0,10,,/media/products/SP-001.webp
+SP-002,Mawada Hot Sauce 530ml,sauces-pickles,530ml,,carton,22.80,0,10,Units per carton not stated in catalogue,/media/products/SP-002.webp
+SP-003,Mawada Hot Sauce 100ml,sauces-pickles,100ml,,carton,10.20,0,10,Units per carton not stated in catalogue,/media/products/SP-003.webp
+SP-004,Mawada Hot Sauce Sachet,sauces-pickles,50 x 50ml,50,carton,6.00,0,10,,/media/products/SP-004.webp
+SP-005,Mawada Apple Cider Vinegar,sauces-pickles,530ml,,carton,16.80,0,10,Units per carton not stated in catalogue,/media/products/SP-005.webp
+SP-006,Crater Spices Adni Red Lime Eshar,sauces-pickles,30 x 500ml,30,carton,69.00,0,10,,/media/products/SP-006.webp
+SP-007,Crater Spices Adni Red Mango Eshar,sauces-pickles,30 x 500ml,30,carton,69.00,0,10,,/media/products/SP-007.webp
+SC-001,Cumin Powder,spices,,,carton,22.80,0,10,Units per carton not stated in catalogue,/media/products/SC-001.webp
+SC-002,Turmeric Powder,spices,,,carton,20.40,0,10,Units per carton not stated in catalogue,/media/products/SC-002.webp
+SC-003,Curry Powder,spices,,,carton,20.40,0,10,Units per carton not stated in catalogue,/media/products/SC-003.webp
+SC-004,Ground Pepper Powder,spices,,,carton,26.40,0,10,Units per carton not stated in catalogue,/media/products/SC-004.webp
+SC-005,Meat Spices Powder,spices,,,carton,22.80,0,10,Units per carton not stated in catalogue,/media/products/SC-005.webp
+SC-006,Crater Spices Yemeni Fresh Turmeric Powder,spices,200g,,carton,36.00,0,10,Units per carton not stated in catalogue,/media/products/SC-006.webp
+SC-007,Crater Spices Yemen Hili Chili Powder,spices,100g,,carton,28.80,0,10,Units per carton not stated in catalogue,/media/products/SC-007.webp
+SC-008,Crater Spices Yemeni Luban Dhakar,spices,200g,,carton,62.40,0,10,Units per carton not stated in catalogue,/media/products/SC-008.webp
+SC-009,Crater Spices Yemeni Henna Powder,spices,500g,,carton,55.20,0,10,Units per carton not stated in catalogue,/media/products/SC-009.webp
+SC-010,Crater Spices Yemeni Sidr Powder,spices,500g,,carton,55.20,0,10,Units per carton not stated in catalogue,/media/products/SC-010.webp
+SC-011,Yemeni Halqa,spices,28 pcs / pax,28,carton,16.80,0,10,,/media/products/SC-011.webp
+SC-012,Yemeni Qeshr,spices,100g,,carton,33.60,0,10,Units per carton not stated in catalogue,/media/products/SC-012.webp
+SC-013,Najat Yemeni Premium Fenugreek 100g,spices,100g,,carton,26.40,0,10,Units per carton not stated in catalogue,/media/products/SC-013.webp
+SC-014,Najat Yemeni Premium Fenugreek 350g,spices,350g,,carton,62.40,0,10,Units per carton not stated in catalogue,/media/products/SC-014.webp
+SC-015,Dried Chilli (sack),spices,60-70 KG/SACK,,sack,95.00,0,10,,/media/products/SC-015.webp
+SC-016,Pumpkin Seeds,spices,,,carton,72.00,0,10,Units per carton not stated in catalogue,/media/products/SC-016.webp
+DT-001,Arab Badya Dates Majdwl,dates,1 kg,,carton,62.00,0,10,Units per carton not stated in catalogue,/media/products/DT-001.webp
+DT-002,Arab Badya Dates Ajwa,dates,1 kg,,carton,78.00,0,10,Units per carton not stated in catalogue,/media/products/DT-002.webp
+DT-003,Arab Badya Dates Safawi,dates,1 kg,,carton,64.00,0,10,Units per carton not stated in catalogue,/media/products/DT-003.webp
+DT-004,Arab Badya Dates Sukari VIP,dates,1 kg,,carton,70.00,0,10,Units per carton not stated in catalogue,/media/products/DT-004.webp
+DT-005,Arab Badya Dates Khudri,dates,1 kg,,carton,52.00,0,10,Units per carton not stated in catalogue,/media/products/DT-005.webp
+DT-006,Arab Badya Dates Premium,dates,1 kg,,carton,88.00,0,10,Units per carton not stated in catalogue,/media/products/DT-006.webp
+OL-001,Afrin Green Olive,cooking-oil,2 kg,,carton,31.20,0,10,Units per carton not stated in catalogue,/media/products/OL-001.webp
+OL-002,Cibal Afron Virgin Native Olive Oil 5L,cooking-oil,5 l,,carton,192.00,0,10,Units per carton not stated in catalogue,/media/products/OL-002.webp
+OL-003,Cibal Afron Virgin Native Olive Oil 3L,cooking-oil,3 l,,carton,126.00,0,10,Units per carton not stated in catalogue,/media/products/OL-003.webp
+OL-004,Cibal Afron Virgin Native Olive Oil 1L,cooking-oil,1 l,,carton,46.80,0,10,Units per carton not stated in catalogue,/media/products/OL-004.webp
+SN-001,PS Sticks Chilli and Lime,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-001.webp
+SN-002,PS Sticks Salt and Vinegar,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-002.webp
+SN-003,PS Sticks Sweet Pepper,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-003.webp
+SN-004,PS Sticks Cheese,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-004.webp
+SN-005,PS Sticks Chilli,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-005.webp
+SN-006,PS Sticks Salt,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-006.webp
+SN-007,PS Sticks Tomatoes,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-007.webp
+SN-008,PS Sticks BBQ,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-008.webp
+SN-009,PS Cheese Balls,snacks,,,carton,7.70,20,10,Units per carton not stated in catalogue,/media/products/SN-009.webp
+SN-010,PS Puffis Hot Fire Peppers,snacks,,,carton,7.20,20,10,Units per carton not stated in catalogue,/media/products/SN-010.webp
+SN-011,PS Puffis Sweet Pepper,snacks,,,carton,7.20,20,10,Units per carton not stated in catalogue,/media/products/SN-011.webp
+SN-012,PS Puffis Cheddar Cheese,snacks,,,carton,7.20,20,10,Units per carton not stated in catalogue,/media/products/SN-012.webp
+SN-013,PS Puffis Italian,snacks,,,carton,7.20,20,10,Units per carton not stated in catalogue,/media/products/SN-013.webp
+SN-014,PS Puffis Tomatoes,snacks,,,carton,7.20,20,10,Units per carton not stated in catalogue,/media/products/SN-014.webp
+SN-015,PS Puffis Corn Peppers,snacks,,,carton,7.20,20,10,Units per carton not stated in catalogue,/media/products/SN-015.webp
+SN-016,PS Puffis Cheese,snacks,,,carton,7.20,20,10,Units per carton not stated in catalogue,/media/products/SN-016.webp
+SN-017,PS Puffis Peanuts,snacks,,,carton,7.20,20,10,Units per carton not stated in catalogue,/media/products/SN-017.webp
+SN-018,PS Crispy Balls Tomatoes,snacks,,,carton,6.70,20,10,Units per carton not stated in catalogue,/media/products/SN-018.webp
+SN-019,PS Crispy Balls Sweet Pepper,snacks,,,carton,6.70,20,10,Units per carton not stated in catalogue,/media/products/SN-019.webp
+SN-020,PS Crispy Balls Cheese,snacks,,,carton,6.70,20,10,Units per carton not stated in catalogue,/media/products/SN-020.webp
+RC-001,Nadi Indian Basmati Rice 5kg (blue pack),rice,5 kg,,carton,34.40,0,10,Units per carton not stated in catalogue,/media/products/RC-001.webp
+RC-002,Nadi Indian Basmati Rice 5kg (green pack),rice,5 kg,,carton,34.40,0,10,Units per carton not stated in catalogue,/media/products/RC-002.webp
+HR-001,Big Haradh,haradh,,,carton,88.00,20,10,Units per carton not stated in catalogue,/media/products/HR-001.webp
+HR-002,Medium Haradh,haradh,,,carton,68.00,20,10,Units per carton not stated in catalogue,/media/products/HR-002.webp
+HR-003,Small Haradh,haradh,,,carton,48.00,20,10,Units per carton not stated in catalogue,/media/products/HR-003.webp
+HC-001,Azaf Large,handicraft,,,carton,54.00,20,10,Units per carton not stated in catalogue,/media/products/HC-001.webp
+HC-002,Azaf Small,handicraft,,,carton,36.00,20,10,Units per carton not stated in catalogue,/media/products/HC-002.webp
+HC-003,Tourth Large,handicraft,,,carton,66.00,20,10,Units per carton not stated in catalogue,/media/products/HC-003.webp
+HC-004,Tourth Small,handicraft,,,carton,42.00,20,10,Units per carton not stated in catalogue,/media/products/HC-004.webp
+AF-001,Al Rehab Zahrat Hawaii,air-freshener,300ml x 12,12,carton,21.60,20,10,,/media/products/AF-001.webp
+AF-002,Al Rehab Sandra,air-freshener,300ml x 12,12,carton,21.60,20,10,,/media/products/AF-002.webp
+AF-003,Al Rehab Officer,air-freshener,300ml x 12,12,carton,21.60,20,10,,/media/products/AF-003.webp
+AF-004,Nabeel Water Based Gold,air-freshener,300ml,,carton,31.20,20,10,Units per carton not stated in catalogue,/media/products/AF-004.webp
+AF-005,Naseem Al Aqma,air-freshener,300ml,,carton,31.20,20,10,Units per carton not stated in catalogue,/media/products/AF-005.webp
+AF-006,Oud Bushra,air-freshener,300ml,,carton,36.00,20,10,Units per carton not stated in catalogue,/media/products/AF-006.webp
+AF-007,Nabeel Black Air Freshener,air-freshener,300ml,,carton,33.60,20,10,Units per carton not stated in catalogue,/media/products/AF-007.webp
+IN-001,Shining,incense,,,carton,42.00,20,10,Units per carton not stated in catalogue,/media/products/IN-001.webp
+IN-002,Beetle,incense,,,carton,42.00,20,10,Units per carton not stated in catalogue,/media/products/IN-002.webp
+IN-003,Snow Flake,incense,,,carton,42.00,20,10,Units per carton not stated in catalogue,/media/products/IN-003.webp
+IN-004,Wooden Censer,incense,,,carton,30.00,20,10,Units per carton not stated in catalogue,/media/products/IN-004.webp
+PW-001,Midnight Oud Perfume Water,perfumed-water,250ml,,carton,38.40,20,10,Units per carton not stated in catalogue,/media/products/PW-001.webp
+PW-002,Dirham Perfume Water,perfumed-water,250ml,,carton,38.40,20,10,Units per carton not stated in catalogue,/media/products/PW-002.webp
+PW-003,Oud 24 Hours Perfume Water,perfumed-water,250ml,,carton,38.40,20,10,Units per carton not stated in catalogue,/media/products/PW-003.webp
+PW-004,Sheikh Al Shuyoukh Perfumed Water,perfumed-water,250ml,,carton,38.40,20,10,Units per carton not stated in catalogue,/media/products/PW-004.webp
+PW-005,Shams Al Emarat Khususi Perfumed Water,perfumed-water,250ml,,carton,38.40,20,10,Units per carton not stated in catalogue,/media/products/PW-005.webp
+PF-001,Al Sayaad for Men,perfume,100ml,,carton,62.40,20,10,Units per carton not stated in catalogue,/media/products/PF-001.webp
+PF-002,Hayaati Eau de Parfum,perfume,100ml,,carton,62.40,20,10,Units per carton not stated in catalogue,/media/products/PF-002.webp
+PF-003,Karat Eau de Parfum,perfume,100ml,,carton,64.80,20,10,Units per carton not stated in catalogue,/media/products/PF-003.webp
+PF-004,Mayar Lattafa Eau de Parfum,perfume,100ml,,carton,74.40,20,10,Units per carton not stated in catalogue,/media/products/PF-004.webp
+PF-005,Tuscany Leather Eau de Parfum,perfume,80ml,,carton,67.20,20,10,Units per carton not stated in catalogue,/media/products/PF-005.webp
+PF-006,Picky Rose,perfume,80ml,,carton,60.00,20,10,Units per carton not stated in catalogue,/media/products/PF-006.webp
+SF-001,Mukhamaria Jamid Mahasin Crystal,solid-perfume,20gr,,carton,31.20,20,10,Units per carton not stated in catalogue,/media/products/SF-001.webp
+SF-002,Mukhamaria Jamid Hareem Al Sultan,solid-perfume,20gr,,carton,31.20,20,10,Units per carton not stated in catalogue,/media/products/SF-002.webp
+SF-003,Mukhamaria Jamid Ajmal Ehsas Bloom,solid-perfume,20gr,,carton,31.20,20,10,Units per carton not stated in catalogue,/media/products/SF-003.webp
+HO-001,Vatika Black Seed Hair Oil,hair-oil,200ml,,carton,22.80,20,10,Units per carton not stated in catalogue,/media/products/HO-001.webp
+HO-002,Vatika Argan Hair Oil,hair-oil,200ml,,carton,22.80,20,10,Units per carton not stated in catalogue,/media/products/HO-002.webp
+HO-003,Vatika Almond Hair Oil,hair-oil,200ml,,carton,22.80,20,10,Units per carton not stated in catalogue,/media/products/HO-003.webp
+HO-004,Vatika Naturals Olive Oil,hair-oil,200ml,,carton,22.80,20,10,Units per carton not stated in catalogue,/media/products/HO-004.webp
+HO-005,Vatika Naturals Coconut Oil,hair-oil,200ml,,carton,22.80,20,10,Units per carton not stated in catalogue,/media/products/HO-005.webp
+MR-001,Black Seed Massage Rub,massage-rub,80gr,,carton,19.20,20,10,Units per carton not stated in catalogue,/media/products/MR-001.webp

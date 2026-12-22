@@ -1,0 +1,28 @@
+# Topline behind Caddy (automatic HTTPS). Put the secrets in a .env file next to this file - never in git.
+services:
+  topline:
+    build: .
+    restart: unless-stopped
+    environment:
+      TOPLINE_ADMIN_EMAIL: ${TOPLINE_ADMIN_EMAIL}
+      TOPLINE_ADMIN_PASSWORD: ${TOPLINE_ADMIN_PASSWORD}
+      TOPLINE_BASE_URL: https://${TOPLINE_DOMAIN}
+      TOPLINE_SMTP_HOST: ${TOPLINE_SMTP_HOST:-}
+      TOPLINE_SMTP_PORT: ${TOPLINE_SMTP_PORT:-587}
+      TOPLINE_SMTP_USER: ${TOPLINE_SMTP_USER:-}
+      TOPLINE_SMTP_PASSWORD: ${TOPLINE_SMTP_PASSWORD:-}
+      TOPLINE_SMTP_FROM: ${TOPLINE_SMTP_FROM:-}
+      TOPLINE_WHATSAPP_TOKEN: ${TOPLINE_WHATSAPP_TOKEN:-}
+      TOPLINE_WHATSAPP_PHONE_ID: ${TOPLINE_WHATSAPP_PHONE_ID:-}
+    volumes:
+      - topline-data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${TOPLINE_DOMAIN} --to topline:8080
+    volumes:
+      - caddy-data:/data
+volumes:
+  topline-data:
+  caddy-data:
