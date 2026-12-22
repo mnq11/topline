@@ -25,7 +25,7 @@ No `requirements.txt` is needed: the server uses only the Python standard librar
 
 ## Steps
 
-1. In Vercel: **Add New -> Project**, import `mnq11/topline`. Framework preset: **Other**. Leave build and output settings empty.
+1. In Vercel: **Add New -> Project**, import `mnq11/topline`. Framework preset: **Other** (the `Dockerfile` makes Vercel auto-select "Container", which fails; `vercel.json` sets `framework` to `null`). Leave build and output settings empty.
 2. Under **Environment Variables** choose one of:
 
    **A. Demo / preview** (demo accounts with the passwords published in the README; anyone with the URL can log in):
