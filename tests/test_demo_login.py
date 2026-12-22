@@ -54,6 +54,20 @@ class TestDemoLogin(unittest.TestCase):
         finally:
             proc.terminate(); proc.wait(5)
 
+    def test_signed_sessions_work_across_independent_instances(self):
+        """Serverless demo: each instance has its own DB, so a cookie minted by one must be accepted by another."""
+        a, pa = start(TOPLINE_PRODUCTION="", TOPLINE_DEV="0", TOPLINE_DEMO="1", TOPLINE_STATELESS_SESSIONS="1")
+        b, pb = start(TOPLINE_PRODUCTION="", TOPLINE_DEV="0", TOPLINE_DEMO="1", TOPLINE_STATELESS_SESSIONS="1")
+        try:
+            for role in ("admin", "customer", "driver"):
+                ck = call(pa, "/auth/demo-login", "POST", {"role": role})[1]["Set-Cookie"].split(";")[0]
+                st, _, me = call(pb, "/auth/me", cookie=ck)
+                self.assertEqual((st, me["account"]["role"]), (200, role))
+                self.assertEqual(call(pb, "/auth/me", cookie=ck[:-3] + "aaa")[0], 401)     # tampered signature
+        finally:
+            for p in (a, b):
+                p.terminate(); p.wait(5)
+
     def test_not_available_in_production(self):
         proc, port = start(TOPLINE_ADMIN_EMAIL="boss@example.com", TOPLINE_ADMIN_PASSWORD="A-long-password-1")
         try:

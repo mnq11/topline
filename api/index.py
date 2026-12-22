@@ -19,6 +19,7 @@ os.environ.setdefault("TOPLINE_QUIET", "1")
 os.environ.setdefault("TOPLINE_BACKUP_DIR", "/tmp/backups")
 if os.environ.get("TOPLINE_DEMO") == "1":              # preview: demo accounts, no dev tools
     os.environ.setdefault("TOPLINE_DEV", "0")
+    os.environ.setdefault("TOPLINE_STATELESS_SESSIONS", "1")   # each serverless instance has its own DB: sessions must not live in it
 else:                                                  # real mode: secure cookies, admin from env vars
     os.environ.setdefault("TOPLINE_PRODUCTION", "1")
 
