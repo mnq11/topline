@@ -8,6 +8,7 @@ preview or demo; it is NOT durable storage - see docs/VERCEL.md before using it 
 import io
 import os
 import sys
+import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "server"))
@@ -25,20 +26,39 @@ import app as topline  # noqa: E402
 
 _ready = False
 _init_error = None
+_lock = threading.Lock()
+
+
+def _wipe_db():
+    base = os.environ["TOPLINE_DB"]
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        try:
+            os.remove(base + suffix)
+        except OSError:
+            pass
 
 
 def _init():
+    """Build the database once per instance.  Vercel may run several requests at the same time in one
+    instance, so this is serialised; a half-built file from an earlier failure is thrown away and rebuilt."""
     global _ready, _init_error
     if _ready:
         return
-    _init_error = None
-    try:
-        topline.init_db()
-        _ready = True
-    except SystemExit as e:                            # production_checks() refused to start
-        _init_error = "Topline refused to start (exit %s). Check the environment variables in docs/VERCEL.md." % e.code
-    except Exception as e:                             # noqa: BLE001
-        _init_error = "Topline failed to start: %s" % e
+    with _lock:
+        if _ready:
+            return
+        _init_error = None
+        for attempt in (1, 2):
+            try:
+                topline.init_db()
+                _ready = True
+                return
+            except SystemExit as e:                    # production_checks() refused to start: retrying cannot help
+                _init_error = "Topline refused to start (exit %s). Check the environment variables in docs/VERCEL.md." % e.code
+                return
+            except Exception as e:                     # noqa: BLE001
+                _init_error = "Topline failed to start: %s" % e
+                _wipe_db()                             # /tmp holds only rebuildable demo data
 
 
 class _Sock:
