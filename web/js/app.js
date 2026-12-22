@@ -3,7 +3,7 @@ import { t, getLang, setLang } from './i18n.js';
 import { api, errMsg } from './api.js';
 import { h, svg, clear, toast, modal, btn, spinner, setProductImages } from './ui.js';
 
-const S = { user: null, settings: {}, unread: 0, dev: false, cart: { customerId: '', items: {} } };
+const S = { user: null, settings: {}, unread: 0, dev: false, demo: false, cart: { customerId: '', items: {} } };
 const NAV = {
   admin: ['dashboard', 'catalog', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'crm', 'whatsapp', 'support', 'invoices', 'receivables', 'accounting', 'cashflow', 'integrations', 'accounts', 'pricing', 'costing', 'notifications', 'outbox', 'system', 'settings'],
   distributor: ['dashboard', 'catalog', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'invoices', 'accounts', 'support', 'notifications'],
@@ -43,7 +43,7 @@ function parseHash() {
 
 async function boot() {
   applyLang();
-  try { S.dev = !!(await api.get('/auth/config')).dev; } catch (e) { S.dev = false; }
+  try { const cfg = await api.get('/auth/config'); S.dev = !!cfg.dev; S.demo = !!cfg.demo; } catch (e) { S.dev = false; S.demo = false; }
   try {
     const me = await api.get('/auth/me');
     adopt(me);

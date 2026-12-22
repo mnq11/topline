@@ -60,6 +60,10 @@ from db import ApiError, one, rows, tx  # noqa: E402
 WEB = os.path.join(db.ROOT, "web")
 PRODUCTION = os.environ.get("TOPLINE_PRODUCTION") == "1"
 DEV = (not PRODUCTION) and os.environ.get("TOPLINE_DEV", "1") != "0"
+# One-click demo logins (login-screen role buttons): only outside production, and only for local dev or a deliberate demo deployment.
+DEMO_LOGIN = (not PRODUCTION) and (DEV or os.environ.get("TOPLINE_DEMO") == "1")
+DEMO_ACCOUNTS = {"admin": "admin@topline.test", "distributor": "dist1@topline.test", "customer": "cust1@topline.test",
+                 "warehouse": "wh1@topline.test", "accountant": "acc1@topline.test", "driver": "drv1@topline.test"}
 TRUST_PROXY = os.environ.get("TOPLINE_TRUST_PROXY") == "1"      # only behind a reverse proxy that sets X-Forwarded-*
 RATE_PER_MIN = int(os.environ.get("TOPLINE_RATE_PER_MIN", "600"))
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; "
@@ -118,7 +122,24 @@ def _cookie(value, max_age):
 
 @route("GET", "/auth/config", public=True)
 def r_config(c):
-    return {"dev": DEV, "production": PRODUCTION}
+    out = {"dev": DEV, "production": PRODUCTION}
+    if DEMO_LOGIN:
+        out["demo"] = True
+    return out
+
+
+@route("POST", "/auth/demo-login", public=True)
+def r_demo_login(c):
+    """Sign in as a seeded demo account by role, without typing a password. Exists only when DEMO_LOGIN is on."""
+    if not DEMO_LOGIN:
+        raise ApiError(404, "not_found", "Not found")
+    role = c.body.get("role")
+    email = DEMO_ACCOUNTS.get(role) if isinstance(role, str) else None
+    if not email:
+        raise ApiError(400, "invalid_role", "Unknown demo role")
+    token, acc = auth.demo_login(c.conn, email)
+    return Raw(json.dumps({"account": accounts.public(acc), "settings": _settings(c.conn)}), "application/json", 200,
+               {"Set-Cookie": _cookie(token, auth.SESSION_DAYS * 86400)})
 
 
 SHOWCASE = ("EN-001", "SD-001", "GH-001", "TE-001", "OL-001", "BI-001", "RC-001", "SC-001")

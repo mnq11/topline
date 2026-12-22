@@ -138,7 +138,7 @@ label.f .hint{font-weight:400;color:var(--muted)}
 .mlogo{display:none;width:210px;max-width:70%;height:auto;margin:0 auto 20px}
 .login .formside{display:flex;align-items:center;justify-content:center;padding:30px;background:#fff}
 .login form{width:min(380px,100%)}
-.demo{display:flex;gap:8px;flex-wrap:wrap}.demo button{font-size:12px}
+.demo{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.demo button{font-size:13px;justify-content:flex-start}
 
 /* ---------- misc ---------- */
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}

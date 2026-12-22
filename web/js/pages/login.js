@@ -2,14 +2,7 @@ import { t, getLang, setLang } from '../i18n.js';
 import { api, errMsg } from '../api.js';
 import { h, btn, svg, modal, toast, pthumb } from '../ui.js';
 
-const DEMO = [
-  ['admin', 'admin@topline.test', 'Admin123!'],
-  ['distributor', 'dist1@topline.test', 'Dist123!'],
-  ['customer', 'cust1@topline.test', 'Cust123!'],
-  ['warehouse', 'wh1@topline.test', 'Wh123!'],
-  ['accountant', 'acc1@topline.test', 'Acc123!'],
-  ['driver', 'drv1@topline.test', 'Drv123!'],
-];
+const DEMO = ['admin', 'distributor', 'customer', 'warehouse', 'accountant', 'driver'];   // one-click sign-in, server-side, demo deployments and dev only
 
 const COLLAGE = ['EN-001', 'JU-001', 'TE-001', 'SP-001', 'GH-001', 'SN-001', 'PF-001', 'HO-001'];
 const collage = () => h('div', { class: 'collage', 'aria-hidden': 'true' }, COLLAGE.map(s => pthumb(s, 'xl')));
@@ -29,8 +22,12 @@ export default function (root, ctx, onSuccess) {
       h('button', { class: 'btn sm', type: 'button', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); location.reload(); } }, svg('globe'), getLang() === 'ar' ? 'English' : 'العربية')),
     h('label', { class: 'f' }, t('login.email'), email), h('label', { class: 'f' }, t('login.password'), pass), err, go,
     h('button', { class: 'btn sm', type: 'button', onclick: () => forgot(email.value) }, t('login.forgot')),
-    ctx.S.dev ? h('div', { class: 'muted small' }, t('login.demo')) : null,
-    ctx.S.dev ? h('div', { class: 'demo' }, DEMO.map(([role, e, p]) => btn(t('role.' + role), { small: true, onclick: () => { email.value = e; pass.value = p; } }))) : null);
+    ctx.S.demo ? h('div', { class: 'muted small' }, t('login.demo')) : null,
+    ctx.S.demo ? h('div', { class: 'demo', role: 'group', 'aria-label': t('login.demo') }, DEMO.map(role => h('button', { class: 'btn sm demo-btn', type: 'button', 'data-role': role, onclick: async e => {
+      const b = e.currentTarget; err.hidden = true; document.querySelectorAll('.demo-btn').forEach(x => { x.disabled = true; });
+      try { await api.post('/auth/demo-login', { role }); await onSuccess(); }
+      catch (ex) { err.textContent = errMsg(ex); err.hidden = false; document.querySelectorAll('.demo-btn').forEach(x => { x.disabled = false; }); }
+    } }, svg('user'), t('role.' + role)))) : null);
   form.prepend(h('a', { class: 'mlogo-link', href: '/', title: 'Topline' }, h('img', { class: 'mlogo', src: '/media/brand/logo.png', alt: 'Topline Trading & Distribution', width: 200, height: 53 })));
   root.append(h('div', { class: 'login' },
     h('div', { class: 'hero' }, h('div', { class: 'brand' }, h('a', { href: '/', title: 'Topline' }, h('img', { src: '/media/brand/logo-white.png', alt: 'Topline Trading & Distribution', width: 176, height: 46 }))),

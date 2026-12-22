@@ -35,7 +35,7 @@ const en = {
   'user.oldPassword': 'Current password', 'user.pwChanged': 'Password changed', 'user.pwHint': 'At least 8 characters, with letters and numbers.',
   // login
   'login.title': 'Sign in', 'login.email': 'Email', 'login.password': 'Password', 'login.submit': 'Sign in',
-  'login.demo': 'Demo accounts (development only) — tap to fill:', 'login.tagline': 'Wholesale of Yemeni & Arab foods, drinks, spices and household goods across the UK.',
+  'login.demo': 'Demo accounts — tap a role to sign in instantly:', 'login.tagline': 'Wholesale of Yemeni & Arab foods, drinks, spices and household goods across the UK.',
   // units / availability
   'unit.carton': 'carton', 'unit.sack': 'sack', 'unit.box': 'box', 'avail.on_request': 'On request',
   // status labels
@@ -1697,7 +1697,7 @@ const ar = {
   'user.changePassword': 'تغيير كلمة المرور', 'user.logout': 'تسجيل الخروج', 'user.newPassword': 'كلمة المرور الجديدة',
   'user.oldPassword': 'كلمة المرور الحالية', 'user.pwChanged': 'تم تغيير كلمة المرور', 'user.pwHint': '8 أحرف على الأقل، تحتوي حروفاً وأرقاماً.',
   'login.title': 'تسجيل الدخول', 'login.email': 'البريد الإلكتروني', 'login.password': 'كلمة المرور', 'login.submit': 'دخول',
-  'login.demo': 'حسابات تجريبية (للتطوير فقط) — اضغط للتعبئة:', 'login.tagline': 'جملة للأغذية والمشروبات والبهارات والمستلزمات المنزلية اليمنية والعربية في كل أنحاء بريطانيا.',
+  'login.demo': 'حسابات تجريبية — اضغط على الدور لتسجيل الدخول فوراً:', 'login.tagline': 'جملة للأغذية والمشروبات والبهارات والمستلزمات المنزلية اليمنية والعربية في كل أنحاء بريطانيا.',
   'unit.carton': 'كرتون', 'unit.sack': 'كيس', 'unit.box': 'علبة', 'avail.on_request': 'حسب الطلب',
   'order.active': 'نشط', 'order.backordered': 'بانتظار المخزون', 'order.converted': 'تمت فوترته', 'order.expired': 'منتهي', 'order.cancelled': 'ملغى',
   'backorder.queued': 'في الانتظار', 'backorder.partially_allocated': 'تمت تلبيته جزئياً', 'backorder.allocated': 'تمت تلبيته', 'backorder.cancelled': 'ملغى',

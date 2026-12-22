@@ -64,6 +64,17 @@ def login(conn, email, password, ip="-"):
     return token, acc
 
 
+def demo_login(conn, email):
+    """Session for a seeded demo account (callers gate this on the demo flag). Never works for non-.test addresses."""
+    acc = conn.execute("SELECT * FROM accounts WHERE lower(email)=?", (email,)).fetchone()
+    if not email.endswith("@topline.test") or not acc or acc["status"] != "active":
+        raise ApiError(404, "demo_account_missing", "Demo account not available")
+    token = secrets.token_urlsafe(32)
+    conn.execute("INSERT INTO sessions(token,account_id,created_at,expires_at) VALUES(?,?,?,?)",
+                 (token, acc["id"], now_iso(), plus(days=SESSION_DAYS)))
+    return token, acc
+
+
 def account_for_token(conn, token):
     if not token:
         return None
