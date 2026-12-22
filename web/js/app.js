@@ -120,7 +120,7 @@ function buildShell() {
     titleEl,
     h('button', { class: 'iconbtn', title: t('nav.notifications'), onclick: () => ctx.nav('notifications') }, svg('notifications'),
       h('span', { class: 'dot', id: 'bell', hidden: !S.unread }, S.unread)),
-    h('button', { class: 'btn sm', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); applyLang(); buildShell(); render(); } }, svg('globe'), getLang() === 'ar' ? 'English' : 'العربية'),
+    h('button', { class: 'btn sm', 'aria-label': getLang() === 'ar' ? 'English' : 'العربية', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); applyLang(); buildShell(); render(); } }, svg('globe'), getLang() === 'ar' ? 'English' : 'العربية'),
     h('button', { class: 'iconbtn', title: S.user.name, onclick: userMenu }, svg('user')));
   root.append(h('a', { class: 'skip', href: '#view', onclick: e => { e.preventDefault(); view.focus(); } }, t('a11y.skip')), h('div', { id: 'shell', style: { display: 'contents' } }, side, h('div', { class: 'scrim', onclick: closeMenu }),
     h('div', { class: 'main' }, top, view)));
