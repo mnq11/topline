@@ -11,7 +11,7 @@ from db import plus as db_plus
 
 PUBLIC = ("id", "code", "role", "status", "name", "business_name", "email", "phone", "address", "city",
           "postcode", "created_by_id", "created_at", "approved_at", "notes", "must_change_password", "credit_limit_p",
-          "credit_hold", "payment_terms_days", "lang", "notify_email", "notify_whatsapp", "whatsapp_number")
+          "credit_hold", "payment_terms_days", "lang", "notify_email", "notify_whatsapp", "whatsapp_number", "offers_opt_out")
 STAFF_ROLES = ("warehouse", "accountant", "driver")
 PREFIX = {"distributor": "DS", "customer": "CU", "warehouse": "WH", "accountant": "AC", "driver": "DR"}
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -231,7 +231,7 @@ def set_preferences(conn, acc, data):
         if data["lang"] not in ("ar", "en"):
             raise ApiError(400, "invalid_setting", "Language must be ar or en")
         sets["lang"] = data["lang"]
-    for k in ("notify_email", "notify_whatsapp"):
+    for k in ("notify_email", "notify_whatsapp", "offers_opt_out"):
         if k in data:
             sets[k] = 1 if data[k] else 0
     if "whatsapp_number" in data:

@@ -100,7 +100,8 @@ async function detail(view, id, ctx) {
   }
 
   const actions = h('div', { class: 'row' }, btn(t('common.back'), { onclick: () => ctx.nav('invoices') }),
-    h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print`, target: '_blank' }, svg('print'), t('invoice.print')),
+    h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print`, target: '_blank' }, svg('print'), t(canFin ? 'invoice.printCustomer' : 'invoice.print')),
+    canFin ? h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print?copy=internal`, target: '_blank' }, svg('print'), t('invoice.printInternal')) : null,
     inv.reservation_id ? btn(inv.reservation_code, { icon: 'orders', onclick: () => ctx.nav('orders/' + inv.reservation_id) }) : null,
     canFin && inv.due_p > 0 && inv.status !== 'void' ? btn(t('invoice.recordPayment'), { kind: 'primary', icon: 'plus', onclick: pay }) : null,
     canFin && !['draft', 'void'].includes(inv.status) ? btn(t('invoice.edit'), { icon: 'edit', onclick: editInvoice }) : null,
@@ -120,6 +121,7 @@ async function detail(view, id, ctx) {
         h('dl', { class: 'kv' }, h('dt', {}, t('ord.customer')), h('dd', {}, customerLabel(inv)), h('dt', {}, t('invoice.issued_on')), h('dd', {}, fmtDate(inv.issue_date)), h('dt', {}, t('invoice.due')), h('dd', {}, fmtDate(inv.due_date)), inv.note ? [h('dt', {}, t('ord.note')), h('dd', {}, inv.note)] : null)),
       h('div', { class: 'card' }, h('div', { class: 'muted' }, t('invoice.balance')), h('div', { style: { fontSize: '34px', fontWeight: 800 }, class: 'num' }, money(inv.due_p)),
         h('div', { class: 'muted small' }, t('invoice.paidOf', { paid: money(inv.paid_p), total: money(inv.total_p) })),
+        inv.distributor_id ? h('div', { class: 'muted small' }, t('invoice.distProfit') + ': ', h('b', { class: 'num' }, money(inv.items.reduce((a, i) => a + (i.dist_profit_p || 0), 0)))) : null,
         inv.credited_p ? h('div', { class: 'muted small' }, t('cn.creditedTotal'), ': −', money(inv.credited_p)) : null,
         inv.refund_due_p ? h('div', { class: 'notice warn', style: { marginTop: '8px' } }, t('cn.refundDue'), ': ', h('b', {}, money(inv.refund_due_p))) : null)),
     h('div', { class: 'card flush' }, table([

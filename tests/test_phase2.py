@@ -32,6 +32,7 @@ class Base(unittest.TestCase):
         seed.wipe(self.conn)
         self.conn.execute("UPDATE settings SET value='1' WHERE key='vat_registered'")     # settings survive a wipe
         seed.run(self.conn, demo=True)
+        self.conn.execute("UPDATE offers SET status='ended'")      # the demo offers would change the prices these tests count on
         c = self.conn
         self.admin, self.d1 = acct(c, "admin@topline.test"), acct(c, "dist1@topline.test")
         self.c1 = acct(c, "cust1@topline.test")

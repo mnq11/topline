@@ -18,8 +18,8 @@ def hidden_product_ids(conn, account):
 
 
 # ---- pricing --------------------------------------------------------------
-def active_rules(conn, account, day=None):
-    """All price rules that apply today to this account, grouped by product id."""
+def active_rules(conn, account, day=None, offers=True):
+    """All price rules that apply today to this account, grouped by product id. Customers also get the lines of running offers."""
     day = day or today()
     cur = conn.execute(
         """SELECT * FROM price_rules
@@ -30,13 +30,24 @@ def active_rules(conn, account, day=None):
     out = {}
     for r in rows(cur):
         out.setdefault(r["product_id"], []).append(r)
+    if offers and account["role"] == "customer":
+        for r in conn.execute(
+                """SELECT i.product_id, i.price_p, i.min_qty, o.title FROM offer_items i JOIN offers o ON o.id=i.offer_id JOIN accounts w ON w.id=o.owner_id
+                   WHERE o.status='active' AND o.valid_from<=? AND o.valid_to>=? AND w.status='active'
+                     AND (w.role='admin' OR w.id=(SELECT created_by_id FROM accounts WHERE id=?))""", (day, day, account["id"])):
+            out.setdefault(r["product_id"], []).append({"id": None, "account_id": None, "min_qty": r["min_qty"], "unit_price_p": r["price_p"], "label": r["title"], "offer": True})
     return out
 
 
 def effective_price(base_price_p, rules, qty=1):
     """Order of precedence: account-specific rule > role-wide rule > base price.
-    Inside the same level the highest quantity threshold that the order reaches wins."""
-    ok = [r for r in rules if r["min_qty"] <= qty]
+    Inside the same level the highest quantity threshold that the order reaches wins.
+    A running offer replaces the result only when it is cheaper."""
+    offers = [r for r in rules if r.get("offer") and r["min_qty"] <= qty]
+    if offers:
+        normal, best = effective_price(base_price_p, [r for r in rules if not r.get("offer")], qty), min(offers, key=lambda r: r["unit_price_p"])
+        return normal if normal["unit_price_p"] <= best["unit_price_p"] else {"unit_price_p": best["unit_price_p"], "source": "offer", "rule_id": None, "label": best["label"]}
+    ok = [r for r in rules if r["min_qty"] <= qty and not r.get("offer")]
     if not ok:
         return {"unit_price_p": base_price_p, "source": "base", "rule_id": None, "label": None}
     ok.sort(key=lambda r: (0 if r["account_id"] else 1, -r["min_qty"], r["unit_price_p"]))

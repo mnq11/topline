@@ -1,5 +1,6 @@
 """Inbound WhatsApp (Meta Cloud API webhook). Messages are stored and parsed with plain rules (no AI service involved);
-a person reviews each one and turns it into an order with one click. Nothing is ordered automatically."""
+a person reviews each one and turns it into an order with one click. Nothing is ordered automatically.
+Questions about availability are answered by wa_agent when it is switched on and the WhatsApp API is configured."""
 import hashlib
 import hmac
 import json
@@ -7,7 +8,9 @@ import os
 import re
 
 import orders
-from db import ApiError, admin_ids, log_event, notify_many, now_iso, one, rows, tx
+import outbox
+import wa_agent
+from db import ApiError, admin_ids, get_setting, log_event, notify_many, now_iso, one, plus, rows, tx
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _UNITS = r"(?:cartons?|ctns?|cases?|boxes|box|sacks?|كرتون(?:ة)?|كراتين|صندوق|علبة)"
@@ -124,6 +127,50 @@ def match_account(conn, number):
     return None
 
 
+# ---------------------------------------------------------------- answering
+MAX_REPLIES_PER_HOUR = 20
+
+
+def _may_reply(conn, number):
+    """Switched on, configured, and not in a loop with another machine."""
+    return (get_setting(conn, "wa_agent_on", "1") == "1" and outbox.configured("whatsapp") and
+            conn.execute("SELECT COUNT(*) FROM wa_messages WHERE from_number=? AND replied_at>?", (number, plus(hours=-1))).fetchone()[0] < MAX_REPLIES_PER_HOUR)
+
+
+def _send_reply(conn, mid, number, text, close):
+    try:
+        outbox.TRANSPORTS["whatsapp"].reply(number, text)
+    except Exception as e:                                        # noqa: BLE001 - the message stays in the inbox for a person
+        conn.execute("UPDATE wa_messages SET note=? WHERE id=?", (("Reply failed: %s" % e)[:200], mid))
+        return False
+    conn.execute("UPDATE wa_messages SET reply=?, replied_at=?, status=CASE WHEN ? AND status='new' THEN 'answered' ELSE status END, handled_at=CASE WHEN ? THEN ? ELSE handled_at END WHERE id=?",
+                 (text, now_iso(), 1 if close else 0, 1 if close else 0, now_iso(), mid))
+    return True
+
+
+def reply(conn, actor, mid, text, manual=False):
+    """A person sends (or edits and sends) the answer. manual: it was sent from the user's own WhatsApp, only record it."""
+    m = get(conn, mid)
+    text = str(text or "").strip()[:4000]
+    if not text:
+        raise ApiError(400, "empty_message", "Write the answer first")
+    if m["status"] not in ("new", "answered"):
+        raise ApiError(409, "bad_status", "This message was already handled")
+    if manual:
+        conn.execute("UPDATE wa_messages SET reply=?, replied_at=? WHERE id=?", (text, now_iso(), mid))
+    else:
+        if not outbox.configured("whatsapp"):
+            raise ApiError(409, "channel_not_configured", "This channel is not configured on the server")
+        if m["received_at"] < plus(hours=-24):
+            raise ApiError(409, "wa_window_closed", "WhatsApp only allows a free reply within 24 hours of the customer's message")
+        if not _send_reply(conn, mid, m["from_number"], text, close=False):
+            raise ApiError(502, "send_failed", "WhatsApp did not accept the message")
+    with tx(conn):
+        conn.execute("UPDATE wa_messages SET status='answered', handled_by=?, handled_at=? WHERE id=?", (actor["id"], now_iso(), mid))
+        log_event(conn, actor["id"], "wa.reply", "wa_message", mid, manual=bool(manual))
+    return get(conn, mid)
+
+
 # ---------------------------------------------------------------- webhook
 def handle_payload(conn, payload):
     stored = 0
@@ -137,14 +184,25 @@ def handle_payload(conn, payload):
                 body = body[:4000]
                 parsed = parse_text(conn, body) if typ == "text" else []
                 acct = match_account(conn, frm)
+                ans = wa_agent.answer(conn, body, acct, parsed) if typ == "text" else {"intent": "other", "reply": None, "sure": False}
+                may_send = ans["reply"] and _may_reply(conn, "+" + norm_number(frm))
+                handled = may_send and ans["sure"]                # answered in full: no person needed
                 with tx(conn):
                     if conn.execute("SELECT 1 FROM wa_messages WHERE wa_message_id=?", (mid,)).fetchone():
                         continue
-                    cur = conn.execute("INSERT INTO wa_messages(wa_message_id,from_number,account_id,msg_type,body,parsed,received_at) VALUES(?,?,?,?,?,?,?)",
-                                       (mid, "+" + norm_number(frm), acct, typ, body, json.dumps(parsed, ensure_ascii=False), now_iso()))
+                    cur = conn.execute("INSERT INTO wa_messages(wa_message_id,from_number,account_id,msg_type,body,parsed,received_at,intent,reply) VALUES(?,?,?,?,?,?,?,?,?)",
+                                       (mid, "+" + norm_number(frm), acct, typ, body, json.dumps(parsed, ensure_ascii=False), now_iso(), ans["intent"], ans["reply"]))
+                    row_id = cur.lastrowid
                     who = conn.execute("SELECT COALESCE(business_name,name) FROM accounts WHERE id=?", (acct,)).fetchone() if acct else None
-                    notify_many(conn, admin_ids(conn), "wa_order", {"from": who[0] if who else "+" + norm_number(frm)}, "#/whatsapp")
+                    who = who[0] if who else "+" + norm_number(frm)
+                    if not handled:
+                        notify_many(conn, admin_ids(conn), "wa_order", {"from": who}, "#/whatsapp")
                     stored += 1
+                if may_send:                                      # outside the transaction: a slow network must not hold the write lock
+                    ok = _send_reply(conn, row_id, "+" + norm_number(frm), ans["reply"], close=handled)
+                    if handled and not ok:
+                        with tx(conn):
+                            notify_many(conn, admin_ids(conn), "wa_order", {"from": who}, "#/whatsapp")
     return {"stored": stored}
 
 
@@ -156,7 +214,7 @@ def _view(r):
 
 def list_(conn, status=None):
     where, args = ("1=1", [])
-    if status in ("new", "converted", "rejected"):
+    if status in ("new", "converted", "rejected", "answered"):
         where, args = "m.status=?", [status]
     return [_view(r) for r in rows(conn.execute(
         """SELECT m.*, COALESCE(a.business_name,a.name) AS customer_name, o.code AS reservation_code FROM wa_messages m LEFT JOIN accounts a ON a.id=m.account_id
@@ -208,6 +266,8 @@ def link_customer(conn, actor, mid, customer_id):
 
 
 def summary(conn):
-    return {"new": conn.execute("SELECT COUNT(*) FROM wa_messages WHERE status='new'").fetchone()[0],
+    return {"agent_on": get_setting(conn, "wa_agent_on", "1") == "1", "agent_prices": get_setting(conn, "wa_agent_prices", "1") == "1",
+            "answered": conn.execute("SELECT COUNT(*) FROM wa_messages WHERE status='answered'").fetchone()[0],
+            "new": conn.execute("SELECT COUNT(*) FROM wa_messages WHERE status='new'").fetchone()[0],
             "configured": bool(os.environ.get("TOPLINE_WHATSAPP_VERIFY_TOKEN") and os.environ.get("TOPLINE_WHATSAPP_APP_SECRET")),
             "sending_configured": bool(os.environ.get("TOPLINE_WHATSAPP_TOKEN") and os.environ.get("TOPLINE_WHATSAPP_PHONE_ID"))}

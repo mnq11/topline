@@ -3,6 +3,7 @@ import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
 import { h, btn, pill, table, toast, modal, fmtDateTime, empty, clear, spinner, money, svg, prodCell } from '../ui.js';
 import { formModal } from '../forms.js';
+import { scanProducts } from '../scanner.js';
 
 const tile = (k, v, tone) => h('div', { class: 'tile ' + (tone || '') }, h('div', { class: 'k' }, k), h('div', { class: 'v num', style: { fontSize: '1.15rem' } }, v));
 const sm = v => (v < 0 ? '−' : v > 0 ? '+' : '') + money(Math.abs(v || 0));
@@ -37,7 +38,7 @@ export default async function (view, params, ctx) {
       btn(t('pos.closeShift'), { onclick: closeShift }));
     clear(body).append(h('div', { class: 'stack' }, shiftBar,
       h('div', { class: 'grid g2', style: { alignItems: 'start' } },
-        h('div', { class: 'stack' }, h('label', { class: 'f' }, t('pos.scan'), scan), results),
+        h('div', { class: 'stack' }, h('label', { class: 'f' }, t('pos.scan'), scan), h('div', {}, btn(t('scan.open'), { icon: 'scan', onclick: camera })), results),
         h('div', { class: 'card stack' }, h('h3', { style: { margin: 0 } }, t('pos.basket')), cartBox, totals))));
     scan.focus();
 
@@ -49,6 +50,10 @@ export default async function (view, params, ctx) {
       if (line) line.qty = want; else st.cart.push({ p, qty: n });
       refresh();
     };
+    const camera = () => scanProducts(ctx, { onProduct: async sp => {
+      const p = await api.get('/pos/lookup?code=' + encodeURIComponent(sp.sku)), had = st.cart.find(l => l.p.id === p.id), before = had ? had.qty : 0;
+      add(p, 1); const now = st.cart.find(l => l.p.id === p.id); return now && now.qty > before ? t('scan.inCart', { n: now.qty }) : null;
+    } });
     async function refresh() {
       if (!st.cart.length) { st.quote = null; renderCart(); return; }
       try { st.quote = await api.post('/pos/quote', { items: st.cart.map(l => ({ product_id: l.p.id, qty: l.qty })) }); } catch (e) { toast(errMsg(e), 'bad'); }

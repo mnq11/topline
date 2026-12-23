@@ -1,6 +1,7 @@
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
 import { h, btn, money, badge, pill, toast, table, countdown, fmtDate, fmtDateTime, customerLabel, confirmBox, debounce, empty, clear, spinner, prodCell, pstack, modal } from '../ui.js';
+import { emptyCart, saveCart } from '../cart.js';
 import { discLabel, discountInput, chargesEditor } from '../linecalc.js';
 
 export default async function (view, params, ctx) {
@@ -10,6 +11,22 @@ export default async function (view, params, ctx) {
   const st = { status: params.query.get('status') || '', q: '' };
   const list = h('div', {}), chips = h('div', { class: 'chips' });
   const statuses = ['', 'active', 'backordered', 'converted', 'expired', 'cancelled'];
+
+  const reqBox = h('div', {});
+  async function requests() {              // baskets sent by customers, not reserved yet
+    if (!['admin', 'distributor', 'customer'].includes(S.user.role)) return;
+    const items = (await api.get('/order-requests?status=new')).items;
+    clear(reqBox).append(items.length ? h('div', { class: 'card stack' }, h('h2', {}, t(staff ? 'req.title' : 'req.mine')), items.map(r => h('div', { class: 'row between reqrow' },
+      h('div', {}, h('b', {}, r.code), ' · ', staff ? customerLabel(r) : fmtDateTime(r.created_at), h('div', { class: 'muted small', dir: 'auto' }, r.items.map(i => `${i.qty} × ${i.name}`).join('، ')), r.note ? h('div', { class: 'small', dir: 'auto' }, '“' + r.note + '”') : null),
+      h('div', { class: 'row' }, staff ? btn(t('req.make'), { small: true, kind: 'primary', onclick: () => take(r) }) : null,
+        btn(t(staff ? 'req.reject' : 'req.cancel'), { small: true, onclick: async () => { if (!await confirmBox(t(staff ? 'req.rejectAsk' : 'req.cancelAsk'), { danger: true })) return; try { await api.post(`/order-requests/${r.id}/close`); } catch (e) { toast(errMsg(e), 'bad'); } requests(); } }))))) : '');
+  }
+  async function take(r) {
+    if (Object.keys(S.cart.items).length && !await confirmBox(t('req.replaceAsk'))) return;
+    emptyCart();
+    Object.assign(S.cart, { customerId: String(r.customer_id), requestId: r.id, items: Object.fromEntries(r.items.map(i => [i.product_id, i.qty])) });
+    saveCart(); ctx.nav('new-order?cart=1');
+  }
 
   async function load() {
     clear(chips).append(...statuses.map(s => h('button', { class: 'chip ' + (st.status === s ? 'on' : ''), onclick: () => { st.status = s; load(); } }, s ? t('order.' + s) : t('common.all'))));
@@ -33,7 +50,8 @@ export default async function (view, params, ctx) {
 
   view.append(h('div', { class: 'stack' }, h('div', { class: 'row' },
     h('div', { class: 'grow', style: { minWidth: '200px' } }, h('input', { type: 'search', placeholder: t('ord.searchPh'), oninput: debounce(e => { st.q = e.target.value; load(); }, 250) })),
-    staff ? btn(t('nav.neworder'), { kind: 'primary', icon: 'plus', onclick: () => ctx.nav('new-order') }) : null), chips, list));
+    staff ? btn(t('nav.neworder'), { kind: 'primary', icon: 'plus', onclick: () => ctx.nav('new-order') }) : null), reqBox, chips, list));
+  requests();
   await load();
 }
 

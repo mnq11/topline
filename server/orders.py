@@ -2,6 +2,7 @@
 import events
 import accounting  # noqa: F401  (registers the ledger handlers)
 import linecalc
+import profits
 import receivables
 from catalog import active_rules, effective_price, hidden_product_ids
 from db import (MAX_LINE_QTY, whole, ApiError, date_plus, get_setting, log_event, notify_many, now_iso, one, plus, rows,
@@ -140,7 +141,7 @@ def _save_charges(conn, rid, charges):
                      (rid, ch["kind"], ch["description"], ch["amount_p"], ch["vat_rate"]))
 
 
-def create_reservation(conn, actor, customer_id, items, note=None, idem=None, override_credit=False, charges=None):
+def create_reservation(conn, actor, customer_id, items, note=None, idem=None, override_credit=False, charges=None, request_id=None):
     """Hard-lock reservation. Whatever is available is held for 7 days; the rest becomes a back-order."""
     if actor["role"] not in ("admin", "distributor"):
         raise ApiError(403, "forbidden", "Only staff and distributors can create orders")
@@ -212,6 +213,9 @@ def create_reservation(conn, actor, customer_id, items, note=None, idem=None, ov
         _save_charges(conn, rid, charges)
         order_value += sum(ch["amount_p"] + line_vat(ch["amount_p"], ch["vat_rate"], vat_enabled) for ch in charges)
         receivables.check_credit(conn, actor, customer, order_value, rid, override_credit)
+        if request_id:                  # the customer's own basket request is answered by this order
+            conn.execute("UPDATE order_requests SET status='converted', reservation_id=?, handled_by=?, handled_at=? WHERE id=? AND customer_id=? AND status='new'",
+                         (rid, actor["id"], now, request_id, customer["id"]))
         if held_total == 0:            # nothing could be locked: the order only waits in the queue
             conn.execute("UPDATE reservations SET status='backordered', expires_at=NULL WHERE id=?", (rid,))
         payload = {"code": code, "held": held_total, "waiting": waiting_total}
@@ -390,11 +394,13 @@ def convert_to_invoice(conn, actor, rid):
             calc.append((i, i["line_net_p"], i["line_vat_p"]))
         subtotal = sum(c[1] for c in calc) + sum(ch["amount_p"] for ch in order["charges"])
         vat = sum(c[2] for c in calc) + sum(ch["vat_p"] for ch in order["charges"])
+        dist = profits.owner_of(conn, order["customer_account_id"])
+        drules = profits.rules_for(conn, dist) if dist else {}
         cur = conn.execute(
             """INSERT INTO invoices(reservation_id,customer_account_id,creator_account_id,status,issue_date,due_date,
-                                    subtotal_p,vat_p,total_p,created_at) VALUES(?,?,?,'issued',?,?,?,?,?,?)""",
+                                    subtotal_p,vat_p,total_p,created_at,distributor_id) VALUES(?,?,?,'issued',?,?,?,?,?,?,?)""",
             (rid, order["customer_account_id"], order["creator_account_id"], today(), date_plus(terms),
-             subtotal, vat, subtotal + vat, now_iso()))
+             subtotal, vat, subtotal + vat, now_iso(), dist["id"] if dist else None))
         iid = cur.lastrowid
         code = set_code(conn, "invoices", iid, "INV")
         for ch in order["charges"]:
@@ -405,12 +411,13 @@ def convert_to_invoice(conn, actor, rid):
             picks = consume_stock(conn, i["product_id"], i["qty_reserved"])     # FEFO, before on_hand changes
             cogs = sum(q * (c or 0) for _, q, c, _w in picks)
             known = all(c is not None for _, _, c, _w in picks)
+            dunit, dprofit = profits.line(conn, dist, drules, i["product_id"], i["qty_requested"], i["qty_reserved"], net) if dist else (None, 0)
             icur = conn.execute(
-                """INSERT INTO invoice_items(invoice_id,product_id,description,qty,unit_price_p,vat_rate,line_net_p,line_vat_p,unit_cost_p,disc_kind,disc_value,disc_p)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO invoice_items(invoice_id,product_id,description,qty,unit_price_p,vat_rate,line_net_p,line_vat_p,unit_cost_p,disc_kind,disc_value,disc_p,dist_unit_p,dist_profit_p)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (iid, i["product_id"], desc, i["qty_reserved"], i["unit_price_p"], i["vat_rate"] if enabled else 0, net, v,
                  (cogs + i["qty_reserved"] // 2) // i["qty_reserved"] if known else None,
-                 i["disc_kind"], i["disc_value"], i["disc_p"]))
+                 i["disc_kind"], i["disc_value"], i["disc_p"], dunit, dprofit))
             for bid, q, c, w in picks:
                 conn.execute("INSERT INTO invoice_item_batches(invoice_item_id,batch_id,qty,unit_cost_p,warehouse_id) VALUES(?,?,?,?,?)",
                              (icur.lastrowid, bid, q, c, w))

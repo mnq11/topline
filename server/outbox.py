@@ -138,8 +138,14 @@ class WhatsAppTransport:
         return bool(os.environ.get("TOPLINE_WHATSAPP_TOKEN") and os.environ.get("TOPLINE_WHATSAPP_PHONE_ID"))
 
     def send(self, to, subject, body):
+        self._post(to, body, os.environ.get("TOPLINE_WHATSAPP_TEMPLATE"))
+
+    def reply(self, to, body):
+        """Plain text answer to a customer who wrote in the last 24 hours: allowed without a template."""
+        self._post(to, body, None, timeout=8)
+
+    def _post(self, to, body, tpl, timeout=15):
         number = to.lstrip("+")
-        tpl = os.environ.get("TOPLINE_WHATSAPP_TEMPLATE")
         if tpl:
             payload = {"messaging_product": "whatsapp", "to": number, "type": "template",
                        "template": {"name": tpl, "language": {"code": os.environ.get("TOPLINE_WHATSAPP_LANG", "en_GB")},
@@ -151,7 +157,7 @@ class WhatsAppTransport:
             data=json.dumps(payload).encode("utf8"), method="POST",
             headers={"Authorization": "Bearer " + os.environ["TOPLINE_WHATSAPP_TOKEN"], "Content-Type": "application/json"})
         try:
-            urllib.request.urlopen(req, timeout=15).read()
+            urllib.request.urlopen(req, timeout=timeout).read()
         except urllib.error.HTTPError as e:
             raise RuntimeError("WhatsApp API %s: %s" % (e.code, e.read()[:200].decode("utf8", "replace")))
 

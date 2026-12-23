@@ -44,6 +44,10 @@ import pos  # noqa: E402
 import support  # noqa: E402
 import cashflow  # noqa: E402
 import whatsapp_in  # noqa: E402
+import wa_agent  # noqa: E402
+import offers  # noqa: E402
+import order_requests  # noqa: E402
+import profits  # noqa: E402
 import integrations  # noqa: E402
 import importer  # noqa: E402
 import production  # noqa: E402
@@ -1595,6 +1599,147 @@ def r_wa_customer(c):
     return whatsapp_in.link_customer(c.conn, c.account, c.int_param("id"), _need_int(c.body.get("customer_id")))
 
 
+@route("POST", "/whatsapp/messages/<id>/reply", roles=["admin"])
+def r_wa_reply(c):
+    return whatsapp_in.reply(c.conn, c.account, c.int_param("id"), c.body.get("text"), bool(c.body.get("manual")))
+
+
+@route("PUT", "/whatsapp/agent", roles=["admin"])
+def r_wa_agent(c):
+    with tx(c.conn):
+        for k, key in (("on", "wa_agent_on"), ("prices", "wa_agent_prices")):
+            if k in c.body:
+                c.conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, "1" if c.body[k] else "0"))
+        log_event(c.conn, c.account["id"], "wa.agent", "settings", None, **{k: bool(c.body[k]) for k in ("on", "prices") if k in c.body})
+    return whatsapp_in.summary(c.conn)
+
+
+@route("POST", "/whatsapp/agent/try", roles=["admin"])
+def r_wa_try(c):
+    """What the agent would answer. Nothing is stored or sent."""
+    text = str(c.body.get("text") or "").strip()[:1000]
+    if not text:
+        raise ApiError(400, "empty_message", "Write a question first")
+    return wa_agent.answer(c.conn, text, c.body.get("customer_id"), whatsapp_in.parse_text(c.conn, text), _base(c))
+
+
+# ---------------------------------------------------------------- offers
+SELLERS = ["admin", "distributor"]
+
+
+def _base(c):
+    """Public address for links: the configured one, otherwise the address this request came to."""
+    if os.environ.get("TOPLINE_BASE_URL"):
+        return outbox.base_url()
+    host = c.headers.get("Host") or ""
+    if not re.fullmatch(r"[A-Za-z0-9.\-]+(:\d+)?|\[[0-9a-f:]+\](:\d+)?", host):
+        return outbox.base_url()
+    return "%s://%s" % ("https" if PRODUCTION or c.headers.get("X-Forwarded-Proto") == "https" else "http", host)
+
+
+@route("GET", "/offers", roles=SELLERS + ["customer"])
+def r_offers(c):
+    return {"items": offers.listing(c.conn, c.account)}
+
+
+@route("POST", "/offers", roles=SELLERS)
+def r_offer_new(c):
+    return offers.save(c.conn, c.account, c.body), 201
+
+
+@route("GET", "/offers/<id>", roles=SELLERS + ["customer"])
+def r_offer(c):
+    return offers.get(c.conn, c.account, c.int_param("id"))
+
+
+@route("PUT", "/offers/<id>", roles=SELLERS)
+def r_offer_save(c):
+    return offers.save(c.conn, c.account, c.body, c.int_param("id"))
+
+
+@route("DELETE", "/offers/<id>", roles=SELLERS)
+def r_offer_delete(c):
+    return offers.delete(c.conn, c.account, c.int_param("id"))
+
+
+@route("POST", "/offers/<id>/status", roles=SELLERS)
+def r_offer_status(c):
+    return offers.set_status(c.conn, c.account, c.int_param("id"), c.body.get("status"))
+
+
+@route("GET", "/offers/<id>/catalogue", roles=SELLERS + ["customer"])
+def r_offer_catalogue(c):
+    o = offers.get(c.conn, c.account, c.int_param("id"))
+    return Raw(exports.offer_html(offers.catalogue(c.conn, o, c.account if c.account["role"] == "customer" else None), db.get_settings(c.conn)))
+
+
+@route("GET", "/offers/<id>/audience", roles=SELLERS)
+def r_offer_audience(c):
+    return offers.audience(c.conn, c.account, c.int_param("id"), _base(c))
+
+
+@route("POST", "/offers/<id>/send", roles=SELLERS)
+def r_offer_send(c):
+    return offers.send(c.conn, c.account, c.int_param("id"), c.body, _base(c))
+
+
+@route("GET", "/public/offers/<token>", public=True)
+def r_offer_public(c):
+    d = offers.public(c.conn, c.params["token"])
+    return Raw(exports.offer_html(d, db.get_settings(c.conn))) if d else Raw(exports.OFFER_OVER, "text/html; charset=utf-8", 404)
+
+
+# ---------------------------------------------------------------- basket requests, camera scan, distributor profits
+@route("GET", "/order-requests", roles=SELLERS + ["customer"])
+def r_requests(c):
+    return {"items": order_requests.listing(c.conn, c.account, c.q("status"))}
+
+
+@route("POST", "/order-requests", roles=["customer"])
+def r_request_new(c):
+    return order_requests.create(c.conn, c.account, c.body.get("items"), c.body.get("note")), 201
+
+
+@route("POST", "/order-requests/<id>/close", roles=SELLERS + ["customer"])
+def r_request_close(c):
+    return order_requests.close(c.conn, c.account, c.int_param("id"))
+
+
+@route("GET", "/scan", roles=SELLERS + ["customer", "warehouse"])
+def r_scan(c):
+    r = warehouse_ops.resolve_light(c.conn, c.q("code"))
+    if c.account["role"] in ("distributor", "customer"):
+        p = c.conn.execute("SELECT active FROM products WHERE id=?", (r["product"]["id"],)).fetchone()
+        if not p["active"] or r["product"]["id"] in catalog.hidden_product_ids(c.conn, c.account):
+            raise ApiError(404, "code_unknown", "No product has this barcode or SKU")
+    return r
+
+
+@route("POST", "/scan/link", roles=WHOPS)
+def r_scan_link(c):
+    return warehouse_ops.link_code(c.conn, c.account, _need_int(c.body.get("product_id")), c.body.get("code"), c.body.get("kind") or "unit")
+
+
+@route("GET", "/profits", roles=perms.FINANCE)
+def r_profits(c):
+    return {"items": profits.overview(c.conn)}
+
+
+@route("GET", "/profits/me", roles=["distributor"])
+def r_profits_me(c):
+    return profits.detail(c.conn, c.account, c.account["id"])
+
+
+@route("GET", "/profits/<id>", roles=perms.FINANCE)
+def r_profit(c):
+    return profits.detail(c.conn, c.account, c.int_param("id"))
+
+
+@route("POST", "/profits/<id>/payouts", roles=perms.FINANCE)
+def r_payout(c):
+    return profits.payout(c.conn, c.account, c.int_param("id"), c.body), 201
+
+
 # ---------------------------------------------------------------- cash-flow forecast
 @route("GET", "/cashflow", roles=FINANCE_ROLES)
 def r_cashflow(c):
@@ -1832,7 +1977,7 @@ def r_costing(c):
 @route("POST", "/reservations", roles=["admin", "distributor"])
 def r_create_reservation(c):
     res = orders.create_reservation(c.conn, c.account, c.body.get("customer_id"), c.body.get("items"),
-                                    c.body.get("note"), c.idem, bool(c.body.get("override_credit")), c.body.get("charges"))
+                                    c.body.get("note"), c.idem, bool(c.body.get("override_credit")), c.body.get("charges"), c.body.get("request_id"))
     return (res, 200 if res["replayed"] else 201)
 
 
@@ -1889,6 +2034,10 @@ def r_invoice_edit(c):
 
 @route("GET", "/invoices/<id>/print")
 def r_invoice_print(c):
+    if c.q("copy") == "internal":
+        if c.account["role"] not in perms.FINANCE:
+            raise ApiError(403, "forbidden", "The internal copy is for the office only")
+        return Raw(exports.invoice_internal_html(billing.internal(c.conn, c.account, c.int_param("id")), db.get_settings(c.conn)))
     inv = billing.get_invoice(c.conn, c.int_param("id"), c.account)
     return Raw(exports.invoice_html(inv, db.get_settings(c.conn)))
 
@@ -2056,7 +2205,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
         self.send_header("Content-Security-Policy", CSP)
         if PRODUCTION:
             self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
@@ -2100,6 +2249,8 @@ class Handler(BaseHTTPRequestHandler):
         if PRODUCTION and TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "http":
             host = self.headers.get("Host", "")
             return self._send(308, b"", "text/plain", {"Location": "https://%s%s" % (host, self.path)})
+        if re.fullmatch(r"/o/[A-Za-z0-9_-]{6,40}", url.path):      # short public link of an offer catalogue
+            url = url._replace(path=API + "/public/offers/" + url.path[3:])
         if not url.path.startswith(API):
             if self.command not in ("GET", "HEAD"):
                 return self._json(405, {"error": {"code": "method_not_allowed", "message": "Method not allowed"}})

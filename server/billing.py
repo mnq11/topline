@@ -65,7 +65,36 @@ def get_invoice(conn, iid, actor=None):
     inv["payments"] = rows(conn.execute(
         "SELECT p.*, a.name AS by_name FROM payments p LEFT JOIN accounts a ON a.id=p.by_account_id WHERE invoice_id=? ORDER BY p.id",
         (iid,)))
+    if actor:
+        private(inv, actor)
     return inv
+
+
+def internal(conn, actor, iid):
+    """The invoice with everything the company's own copy needs, after credit notes. Returned goods give their cost back only when they went back into stock."""
+    inv = get_invoice(conn, iid, actor)
+    d = conn.execute("SELECT COALESCE(business_name,name) FROM accounts WHERE id=?", (inv["distributor_id"],)).fetchone()
+    inv["distributor_name"] = d[0] if d else None
+    for i in inv["items"]:
+        r = conn.execute("""SELECT COALESCE(SUM(c.line_net_p),0), COALESCE(SUM(c.dist_profit_p),0), COALESCE(SUM(CASE WHEN n.restocked THEN c.qty ELSE 0 END),0)
+                            FROM credit_note_items c JOIN credit_notes n ON n.id=c.credit_note_id WHERE c.invoice_item_id=?""", (i["id"],)).fetchone()
+        i["credited_net_p"], i["credited_dist_p"] = r[0], r[1]
+        i["cost_p"] = (i["qty"] - r[2]) * (i["unit_cost_p"] or 0)
+    return inv
+
+
+def private(inv, actor):
+    """Take out what this role must not see: the purchase cost is for the office only, the distributor's price for the office and that distributor."""
+    if actor["role"] in ("admin", "accountant"):
+        return
+    own = actor["role"] == "distributor" and inv.get("distributor_id") == actor["id"]
+    for i in inv["items"]:
+        i.pop("unit_cost_p", None)
+        if not own:
+            i.pop("dist_unit_p", None)
+            i.pop("dist_profit_p", None)
+    if not own:
+        inv.pop("distributor_id", None)
 
 
 def update_invoice(conn, actor, iid, data):
@@ -206,8 +235,9 @@ def create_credit_note(conn, actor, iid, lines, reason, restock=False, note=None
         for it, q, net, vat in calc:
             conn.execute(
                 """INSERT INTO credit_note_items(credit_note_id,invoice_item_id,product_id,description,qty,unit_price_p,vat_rate,
-                                                 line_net_p,line_vat_p,unit_cost_p) VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                (cid, it["id"], it["product_id"], it["description"], q, it["unit_price_p"], it["vat_rate"], net, vat, it["unit_cost_p"]))
+                                                 line_net_p,line_vat_p,unit_cost_p,dist_profit_p) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (cid, it["id"], it["product_id"], it["description"], q, it["unit_price_p"], it["vat_rate"], net, vat, it["unit_cost_p"],
+                 share(it["dist_profit_p"], it["credited_qty"] + q, it["qty"]) - share(it["dist_profit_p"], it["credited_qty"], it["qty"])))
             if restock:
                 picks = rows(conn.execute("SELECT * FROM invoice_item_batches WHERE invoice_item_id=? ORDER BY id", (it["id"],)))
                 restock_units(conn, it["product_id"], picks, q, cid, actor["id"])
@@ -237,6 +267,7 @@ def get_credit_note(conn, cid, actor):
         raise ApiError(404, "credit_note_not_found", "Credit note not found")
     cn["items"] = rows(conn.execute("SELECT * FROM credit_note_items WHERE credit_note_id=? ORDER BY id", (cid,)))
     cn["charges"] = rows(conn.execute("SELECT * FROM credit_note_charges WHERE credit_note_id=? ORDER BY id", (cid,)))
+    private(cn, actor)
     return cn
 
 

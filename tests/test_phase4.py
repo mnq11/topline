@@ -43,6 +43,7 @@ class Base(unittest.TestCase):
         c = self.conn
         c.execute("UPDATE settings SET value='1' WHERE key='vat_registered'")
         seed.run(c, demo=True)
+        c.execute("UPDATE offers SET status='ended'")      # the demo offers would change the prices these tests count on
         self.admin, self.d1, self.d2, self.c1, self.c4, self.ac = (acct(c, x + "@topline.test") for x in ("admin", "dist1", "dist2", "cust1", "cust4", "acc1"))
         self.p = self.product("SN-001", 1000, 0)
         self.v = self.product("SN-002", 700, 20)

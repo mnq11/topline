@@ -1,15 +1,16 @@
 // App shell: session, navigation per role, hash router, language switch.
 import { t, getLang, setLang } from './i18n.js';
 import { api, errMsg } from './api.js';
+import { openCart, saveCart } from './cart.js';
 import { h, svg, clear, toast, modal, btn, spinner, setProductImages } from './ui.js';
 
-const S = { user: null, settings: {}, unread: 0, dev: false, demo: false, cart: { customerId: '', items: {} } };
+const S = { user: null, settings: {}, unread: 0, dev: false, demo: false, cart: openCart(null) };
 const NAV = {
-  admin: ['dashboard', 'catalog', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'crm', 'whatsapp', 'support', 'invoices', 'receivables', 'expenses', 'accounting', 'cashflow', 'integrations', 'accounts', 'pricing', 'costing', 'notifications', 'outbox', 'system', 'settings'],
-  distributor: ['dashboard', 'catalog', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'invoices', 'accounts', 'support', 'notifications'],
-  customer: ['dashboard', 'catalog', 'orders', 'invoices', 'support', 'notifications'],
+  admin: ['dashboard', 'catalog', 'offers', 'cart', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'crm', 'whatsapp', 'support', 'invoices', 'profits', 'receivables', 'expenses', 'accounting', 'cashflow', 'integrations', 'accounts', 'pricing', 'costing', 'notifications', 'outbox', 'system', 'settings'],
+  distributor: ['dashboard', 'catalog', 'offers', 'cart', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'invoices', 'profits', 'accounts', 'support', 'notifications'],
+  customer: ['dashboard', 'catalog', 'offers', 'cart', 'orders', 'invoices', 'support', 'notifications'],
   warehouse: ['dashboard', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'notifications'],
-  accountant: ['dashboard', 'orders', 'invoices', 'receivables', 'expenses', 'accounting', 'cashflow', 'integrations', 'purchasing', 'inventory', 'quality', 'production', 'fleet', 'maintenance', 'hr', 'support', 'notifications'],
+  accountant: ['dashboard', 'orders', 'invoices', 'profits', 'receivables', 'expenses', 'accounting', 'cashflow', 'integrations', 'purchasing', 'inventory', 'quality', 'production', 'fleet', 'maintenance', 'hr', 'support', 'notifications'],
   driver: ['dashboard', 'deliveries', 'fleet', 'hr', 'notifications'],
 };
 const ROUTE_PATH = { neworder: 'new-order' };
@@ -20,7 +21,7 @@ const PAGES = {
   invoices: () => import('./pages/invoices.js'), accounts: () => import('./pages/accounts.js'),
   warehouses: () => import('./pages/warehouses.js'), purchasing: () => import('./pages/purchasing.js'), accounting: () => import('./pages/accounting.js'), receivables: () => import('./pages/receivables.js'), deliveries: () => import('./pages/deliveries.js'), outbox: () => import('./pages/outbox.js'), fleet: () => import('./pages/fleet.js'), maintenance: () => import('./pages/maintenance.js'), warehouseops: () => import('./pages/warehouseops.js'), quality: () => import('./pages/quality.js'), production: () => import('./pages/production.js'), hr: () => import('./pages/hr.js'), pos: () => import('./pages/pos.js'), crm: () => import('./pages/crm.js'), whatsapp: () => import('./pages/whatsapp.js'), cashflow: () => import('./pages/cashflow.js'), integrations: () => import('./pages/integrations.js'), support: () => import('./pages/support.js'), system: () => import('./pages/system.js'), pricing: () => import('./pages/pricing.js'), costing: () => import('./pages/costing.js'),
   notifications: () => import('./pages/notifications.js'), settings: () => import('./pages/settings.js'),
-  expenses: () => import('./pages/expenses.js'),
+  expenses: () => import('./pages/expenses.js'), cart: () => import('./pages/cart.js'), offers: () => import('./pages/offers.js'), profits: () => import('./pages/profits.js'),
   login: () => import('./pages/login.js'),
 };
 const root = document.getElementById('app');
@@ -55,7 +56,7 @@ async function boot() {
 }
 
 function adopt(me) {
-  S.user = me.account; S.settings = me.settings || S.settings; S.unread = me.unread || 0; S.dev = !!me.dev;
+  S.user = me.account; S.cart = openCart(me.account); S.settings = me.settings || S.settings; S.unread = me.unread || 0; S.dev = !!me.dev;
   startPolling();
   api.get('/products').then(setProductImages).catch(() => {});
 }
@@ -119,12 +120,14 @@ function buildShell() {
   const top = h('header', { class: 'top' },
     h('button', { class: 'iconbtn burger', 'aria-label': t('a11y.menu'), 'aria-controls': 'nav', 'aria-expanded': 'false', onclick: e => { const on = document.body.classList.toggle('menu'); e.currentTarget.setAttribute('aria-expanded', String(on)); } }, svg('menu')),
     titleEl,
+    NAV[S.user.role].includes('cart') ? h('button', { class: 'iconbtn', id: 'cartbtn', title: t('nav.cart'), 'aria-label': t('nav.cart'), onclick: () => ctx.nav('cart') }, svg('cart'), h('span', { class: 'dot', id: 'cartdot', hidden: true })) : null,
     h('button', { class: 'iconbtn', title: t('nav.notifications'), onclick: () => ctx.nav('notifications') }, svg('notifications'),
       h('span', { class: 'dot', id: 'bell', hidden: !S.unread }, S.unread)),
     h('button', { class: 'btn sm', 'aria-label': getLang() === 'ar' ? 'English' : 'العربية', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); applyLang(); buildShell(); render(); } }, svg('globe'), getLang() === 'ar' ? 'English' : 'العربية'),
     h('button', { class: 'iconbtn', title: S.user.name, onclick: userMenu }, svg('user')));
   root.append(h('a', { class: 'skip', href: '#view', onclick: e => { e.preventDefault(); view.focus(); } }, t('a11y.skip')), h('div', { id: 'shell', style: { display: 'contents' } }, side, h('div', { class: 'scrim', onclick: closeMenu }),
     h('div', { class: 'main' }, top, view)));
+  saveCart();                                    // paints the basket count
 }
 
 function markNav(name) {
@@ -163,17 +166,17 @@ ctx.changePassword = changePassword;
 function notifySettings() {
   const u = S.user;
   document.querySelector('.modal-bg')?.remove();
-  const em = h('input', { type: 'checkbox', checked: !!u.notify_email }), wa = h('input', { type: 'checkbox', checked: !!u.notify_whatsapp });
+  const em = h('input', { type: 'checkbox', checked: !!u.notify_email }), wa = h('input', { type: 'checkbox', checked: !!u.notify_whatsapp }), of = h('input', { type: 'checkbox', checked: !u.offers_opt_out });
   const num = h('input', { type: 'tel', dir: 'ltr', placeholder: '+447700900123', value: u.whatsapp_number || '' });
   modal({
     title: t('prefs.title'),
     body: h('div', { class: 'stack' }, h('p', { class: 'muted small' }, t('prefs.help')),
       h('label', { class: 'check' }, em, t('prefs.email', { email: u.email })),
-      h('label', { class: 'check' }, wa, t('prefs.whatsapp')),
+      h('label', { class: 'check' }, wa, t('prefs.whatsapp')), u.role === 'customer' ? h('label', { class: 'check' }, of, t('prefs.offers')) : null,
       h('label', { class: 'f' }, t('prefs.number'), num, h('span', { class: 'hint' }, t('prefs.numberHint')))),
     footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('common.save'), {
       kind: 'primary', onclick: async () => {
-        try { S.user = Object.assign(S.user, await api.patch('/auth/preferences', { notify_email: em.checked, notify_whatsapp: wa.checked, whatsapp_number: num.value })); toast(t('prefs.saved'), 'ok'); close(); }
+        try { S.user = Object.assign(S.user, await api.patch('/auth/preferences', { notify_email: em.checked, notify_whatsapp: wa.checked, offers_opt_out: !of.checked, whatsapp_number: num.value })); toast(t('prefs.saved'), 'ok'); close(); }
         catch (e) { toast(errMsg(e), 'bad'); }
       },
     })],

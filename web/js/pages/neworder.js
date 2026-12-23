@@ -1,13 +1,15 @@
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
 import { h, btn, money, pill, toast, debounce, empty, CAT_EMOJI, catName, clear, spinner, customerLabel, confirmBox, prodCell, pstack } from '../ui.js';
+import { saveCart, emptyCart } from '../cart.js';
+import { scanProducts } from '../scanner.js';
 import { discount, discountInput, chargesEditor, vatOf } from '../linecalc.js';
 
 export default async function (view, params, ctx) {
   ctx.setTitle(t('nav.neworder'));
   const { S } = ctx, cart = S.cart, vatOn = S.settings.vat_registered === '1';
   const customers = await api.get('/accounts?role=customer');
-  const st = { q: '', cat: 'all', onlyCart: false };
+  const st = { q: '', cat: 'all', onlyCart: params.query.get('cart') === '1' };
   let products = [], busy = false;
   cart.disc = cart.disc || {};
   // default VAT on delivery follows the goods when they all share one rate
@@ -104,7 +106,7 @@ export default async function (view, params, ctx) {
   }
 
   function summary() {
-    const s = totals(); clear(bar);
+    const s = totals(); saveCart(); clear(bar);
     if (!cart.customerId) { bar.hidden = true; return; }
     bar.hidden = false;
     bar.append(...[
@@ -115,29 +117,40 @@ export default async function (view, params, ctx) {
       h('div', { class: 'grow' }),
       h('div', { class: 'num', style: { textAlign: 'end' } }, vatOn ? h('div', { class: 'muted small' }, t('ord.net'), ' ', money(s.net), ' + ', t('ord.vat'), ' ', money(s.vat)) : null,
         h('b', { style: { fontSize: '20px' } }, money(s.net + s.vat))),
+      btn(t('ord.placeInvoice'), { icon: 'invoices', disabled: !s.lines || !s.held || busy, onclick: () => place(false, true) }),
       btn(t('ord.place'), { kind: 'primary', icon: 'check', disabled: !s.lines || busy, onclick: () => place(false) })].filter(Boolean));
   }
 
-  async function place(override = false) {
+  async function place(override = false, invoice = false) {
     if (busy) return; busy = true; summary();
     try {
       cart.key = cart.key || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
       const items = Object.entries(cart.items).map(([id, q]) => ({ product_id: +id, qty: q, disc_kind: cart.disc[id]?.kind, disc_value: cart.disc[id]?.value }));
       const chg = charges.get();
       if (!chg || items.some(i => Number.isNaN(i.disc_value) || (i.disc_kind && i.disc_value == null))) { busy = false; summary(); return toast(t('err.invalid_amount'), 'bad'); }
-      const r = await api.post('/reservations', { customer_id: +cart.customerId, items, charges: chg, note: note.value, override_credit: override }, { 'Idempotency-Key': cart.key });
+      const r = await api.post('/reservations', { customer_id: +cart.customerId, items, charges: chg, note: note.value, override_credit: override, request_id: cart.requestId || undefined }, { 'Idempotency-Key': cart.key });
       const held = r.order.items.reduce((a, i) => a + i.qty_reserved, 0), wait = r.order.backorders.reduce((a, b) => a + b.qty_needed, 0);
-      cart.items = {}; cart.disc = {}; cart.charges = []; cart.key = null; note.value = '';
+      emptyCart(); note.value = '';
       toast(wait ? t('ord.placedPartial', { code: r.order.code, held, wait }) : t('ord.placed', { code: r.order.code, held, days: S.settings.reservation_hold_days }), 'ok');
-      ctx.refreshBadge(); ctx.nav('orders/' + r.order.id);
+      ctx.refreshBadge();
+      if (invoice) { try { const inv = await api.post(`/reservations/${r.order.id}/convert-to-invoice`); return ctx.nav('invoices/' + inv.invoice_id); } catch (e) { toast(errMsg(e), 'bad'); } }
+      ctx.nav('orders/' + r.order.id);
     } catch (e) {
       busy = false; summary();
       if (['credit_limit_exceeded', 'credit_hold'].includes(e.code) && S.user.role === 'admin') {
-        if (await confirmBox(errMsg(e) + ' — ' + t('cr.overrideAsk'), { danger: true, okLabel: t('cr.override') })) { cart.key = null; return place(true); }
+        if (await confirmBox(errMsg(e) + ' — ' + t('cr.overrideAsk'), { danger: true, okLabel: t('cr.override') })) { cart.key = null; return place(true, invoice); }
         return;
       }
       toast(errMsg(e), 'bad');
     }
+  }
+
+  function scan() {
+    if (!cart.customerId) { sel.focus(); return toast(t('ord.pickFirst'), 'warn'); }
+    scanProducts(ctx, { onProduct: (sp, r) => {
+      const p = products.find(x => x.id === sp.id); if (!p) throw Object.assign(new Error('x'), { status: 404, code: 'product_unavailable' });
+      const n = cart.items[p.id] ? cart.items[p.id] + (r.qty || 1) : Math.max(r.qty || 1, p.min_order_qty || 1); cart.items[p.id] = n; draw(); return t('scan.inCart', { n });
+    } });
   }
 
   view.append(h('div', { class: 'stack' },
@@ -145,8 +158,8 @@ export default async function (view, params, ctx) {
       !customers.length ? h('div', { class: 'notice warn', style: { marginTop: '10px' } }, t('ord.noCustomers'), ' ', h('a', { href: '#/accounts' }, t('nav.accounts'))) : null,
       creditBox,
       h('div', { class: 'notice', style: { marginTop: '10px' } }, t('ord.rule', { days: S.settings.reservation_hold_days }))),
-    h('div', { class: 'row' }, h('div', { class: 'grow', style: { minWidth: '200px' } }, search),
-      h('label', { class: 'check small' }, h('input', { type: 'checkbox', onchange: e => { st.onlyCart = e.target.checked; draw(); } }), t('ord.onlyCart'))),
+    h('div', { class: 'row' }, h('div', { class: 'grow', style: { minWidth: '200px' } }, search), btn(t('scan.open'), { icon: 'scan', onclick: scan }),
+      h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: st.onlyCart, onchange: e => { st.onlyCart = e.target.checked; draw(); } }), t('ord.onlyCart'))),
     body, h('div', { class: 'card stack' }, h('h2', {}, t('chg.title')), charges.el)), bar);
   await load();
 }

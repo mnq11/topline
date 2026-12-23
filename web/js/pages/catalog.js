@@ -1,4 +1,7 @@
 import { t, getLang } from '../i18n.js';
+import { stepper } from '../stepper.js';
+import { cartLines, saveCart, setQty, qtyOf } from '../cart.js';
+import { scanProducts } from '../scanner.js';
 import { bigPicture } from '../zoompic.js';
 import { api, errMsg } from '../api.js';
 import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, toast, modal, debounce, empty, CAT_EMOJI, catName, customerLabel, spinner, clear, table } from '../ui.js';
@@ -76,18 +79,24 @@ export default async function (view, params, ctx) {
         tiers.length ? h('div', { class: 'tiers' }, tiers) : null,
         p.rule_count ? h('div', { class: 'muted tiny' }, t('cat.rules', { n: p.rule_count })) : null,
         h('div', { class: 'foot' }, badge('avail', p.availability), showAvail ? h('span', { class: 'muted small num' }, t('cat.available', { n: p.available })) : null),
-        staff || isAdmin ? h('div', { class: 'row' },
-          staff && p.active !== 0 ? btn(t('cat.add'), { small: true, icon: 'plus', onclick: () => addToCart(p) }) : null,
+        p.active !== 0 ? stepper(p, (n, before) => inCart(p, n, before)) : null,
+        staff ? h('div', { class: 'row' },
           rawMode() ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => editProduct(p) }) : null,
           role === 'distributor' ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => distributorEdit(p) }) : null,
           p.active === 0 ? pill(t('cat.inactive'), 'bad') : null) : null));
   }
 
-  function addToCart(p) {
-    S.cart.items[p.id] = (S.cart.items[p.id] || 0) + (S.cart.items[p.id] ? 1 : (p.min_order_qty || 1));
-    if (asId && !S.cart.customerId) S.cart.customerId = asId;
-    toast(t('cat.added', { name: p.name, n: Object.keys(S.cart.items).length }), 'ok');
+  const goCart = h('button', { class: 'btn primary cartfab', type: 'button', onclick: () => ctx.nav('cart') });
+  function fab() { const n = cartLines(); goCart.hidden = !n; goCart.replaceChildren(svg('cart'), t('cart.view', { n })); }
+  function inCart(p, n, before) {
+    if (n && asId && String(S.cart.customerId) !== String(asId) && (!S.cart.customerId || cartLines() === 1)) { S.cart.customerId = asId; saveCart(); }
+    if (n && !before) toast(t('cat.added', { name: p.name, n: cartLines() }), 'ok');
+    fab();
   }
+  const scan = () => scanProducts(ctx, { onProduct: (sp, r) => {
+    const p = products.find(x => x.id === sp.id && x.active !== 0); if (!p) throw Object.assign(new Error('x'), { status: 404, code: 'product_unavailable' });
+    const before = qtyOf(p), n = setQty(p, before + (r.qty || 1)); inCart(p, n, 1); draw(); return t('scan.inCart', { n });
+  } });
 
   // Distributor: product description + a price per own customer
   async function distributorEdit(p) {
@@ -201,8 +210,9 @@ export default async function (view, params, ctx) {
   view.append(h('div', { class: 'stack' },
     h('div', { class: 'row' }, h('div', { class: 'grow', style: { minWidth: '200px' } }, search), viewAs ? h('div', { style: { minWidth: '220px' } }, viewAs) : null,
       isAdmin ? h('label', { class: 'check small' }, h('input', { type: 'checkbox', onchange: e => { st.inactive = e.target.checked; draw(); } }), t('cat.showInactive')) : null,
-      btn(t('cat.export'), { icon: 'download', onclick: exportMenu }),
+      btn(t('scan.open'), { icon: 'scan', onclick: scan }), btn(t('cat.export'), { icon: 'download', onclick: exportMenu }),
       isAdmin ? btn(t('cat.newProduct'), { kind: 'primary', icon: 'plus', onclick: () => editProduct(null) }) : null),
-    chipsBox, info, grid));
+    chipsBox, info, grid), goCart);
+  fab();
   await load();
 }

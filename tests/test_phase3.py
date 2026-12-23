@@ -29,6 +29,7 @@ class Base(unittest.TestCase):
         seed.wipe(self.conn)
         self.conn.execute("UPDATE settings SET value='1' WHERE key='vat_registered'")
         seed.run(self.conn, demo=True)
+        self.conn.execute("UPDATE offers SET status='ended'")      # the demo offers would change the prices these tests count on
         c = self.conn
         self.admin, self.d1, self.c1 = acct(c, "admin@topline.test"), acct(c, "dist1@topline.test"), acct(c, "cust1@topline.test")
         self.wk, self.ac, self.dr = acct(c, "wh1@topline.test"), acct(c, "acc1@topline.test"), acct(c, "drv1@topline.test")
@@ -389,7 +390,7 @@ class TestAccounting(Base):
         purchasing.create_bill(self.conn, self.ac, {"supplier_id": self.sup["id"], "net_p": 10000, "vat_p": 2000, "expense_account": "5300"})
         pl = accounting.profit_loss(self.conn, y0, today)
         self.assertEqual(pl["total_income_p"] - pl0["total_income_p"], inv["subtotal_p"])
-        self.assertEqual(pl["net_profit_p"] - pl0["net_profit_p"], inv["subtotal_p"] - 10 * 1000 - 10000)
+        self.assertEqual(pl["net_profit_p"] - pl0["net_profit_p"], inv["subtotal_p"] - 10 * 1000 - 10000 - self.conn.execute("SELECT SUM(dist_profit_p) FROM invoice_items WHERE invoice_id=?", (inv["id"],)).fetchone()[0])      # the distributor's share is a cost
         self.assertTrue(accounting.balance_sheet(self.conn)["balanced"])
         v = accounting.vat_return(self.conn, db.today()[:4] + "-01-01", db.today())["boxes"]
         self.assertEqual((v["box1"] - v0["box1"], v["box4"] - v0["box4"], v["box6"] - v0["box6"]), (inv["vat_p"], 2000, inv["subtotal_p"]))

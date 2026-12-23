@@ -93,6 +93,12 @@ export default async function (view, p, ctx) {
   } else if (role === 'distributor') {
     tiles.push(tile(t('dash.customers'), d.customers.n, { href: '#/accounts', sub: d.customers.pending ? t('dash.pendingN', { n: d.customers.pending }) : '' }));
   }
+  if (role === 'distributor') {
+    try { const pr = (await api.get('/profits/me')).summary; tiles.push(tile(t('pr.month'), money(pr.month_p), { href: '#/profits', tone: 'ok', sub: t('pr.available') + ': ' + money(pr.available_p) })); } catch (e) { /* optional */ }
+  }
+  if (role === 'distributor' || role === 'admin') {
+    try { const rq = (await api.get('/order-requests?status=new')).items.length; if (rq) tiles.push(tile(t('req.title'), rq, { href: '#/orders', tone: 'warn' })); } catch (e) { /* optional */ }
+  }
   if (stockRole) {
     try { const ds = await api.get('/deliveries/summary'); tiles.push(tile(t('dl.todayOpen'), ds.today_open, { href: '#/deliveries', tone: ds.late ? 'bad' : '', sub: ds.late ? t('dl.lateN', { n: ds.late }) : t('dl.outN', { n: ds.out_now }) })); } catch (e) { /* optional */ }
     try { const fs = await api.get('/fleet/summary'); tiles.push(tile(t('dash.fleetDue'), fs.alerts, { href: '#/fleet/alerts', tone: fs.overdue ? 'bad' : fs.alerts ? 'warn' : '' })); } catch (e) { /* no fleet access */ }

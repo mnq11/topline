@@ -33,6 +33,7 @@ class Base(unittest.TestCase):
         seed.wipe(self.conn)
         self.conn.execute("UPDATE settings SET value='1' WHERE key='vat_registered'")     # settings survive a wipe
         seed.run(self.conn, demo=True)
+        self.conn.execute("UPDATE offers SET status='ended'")      # the demo offers would change the prices these tests count on
         c = self.conn
         self.admin, self.d1, self.d2 = acct(c, "admin@topline.test"), acct(c, "dist1@topline.test"), acct(c, "dist2@topline.test")
         self.c1, self.c2, self.c3, self.c4 = (acct(c, "cust%d@topline.test" % i) for i in (1, 2, 3, 4))
@@ -285,6 +286,7 @@ class TestHttp(unittest.TestCase):
         db.migrate(c)
         seed.wipe(c)
         seed.run(c, demo=True)
+        c.execute("UPDATE offers SET status='ended'")      # the demo offers would change the prices these tests count on
         c.close()
         cls.srv = app.make_server("127.0.0.1", 0)
         cls.port = cls.srv.server_address[1]

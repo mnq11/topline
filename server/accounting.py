@@ -65,6 +65,8 @@ def on_invoice(conn, iid):
          [("1100", inv["total_p"], 0, None), ("4000", 0, inv["subtotal_p"], None), ("2200", 0, inv["vat_p"], None)], ("invoice", iid))
     cost = conn.execute("SELECT COALESCE(SUM(qty*unit_cost_p),0) FROM invoice_items WHERE invoice_id=? AND unit_cost_p IS NOT NULL", (iid,)).fetchone()[0]
     post(conn, inv["issue_date"], "Cost of sales %s" % inv["code"], [("5000", cost, 0, None), ("1200", 0, cost, None)], ("invoice_cogs", iid))
+    dp = conn.execute("SELECT COALESCE(SUM(dist_profit_p),0) FROM invoice_items WHERE invoice_id=?", (iid,)).fetchone()[0]
+    post(conn, inv["issue_date"], "Distributor profit %s" % inv["code"], [("5950", dp, 0, None), ("2350", 0, dp, None)], ("invoice_dist", iid))
 
 
 @_guard
@@ -79,6 +81,8 @@ def on_credit_note(conn, cid):
     cn = conn.execute("SELECT * FROM credit_notes WHERE id=?", (cid,)).fetchone()
     post(conn, cn["issue_date"], "Credit note %s" % cn["code"],
          [("4100", cn["subtotal_p"], 0, None), ("2200", cn["vat_p"], 0, None), ("1100", 0, cn["total_p"], None)], ("credit_note", cid))
+    dp = conn.execute("SELECT COALESCE(SUM(dist_profit_p),0) FROM credit_note_items WHERE credit_note_id=?", (cid,)).fetchone()[0]
+    post(conn, cn["issue_date"], "Distributor profit returned %s" % cn["code"], [("2350", dp, 0, None), ("5950", 0, dp, None)], ("credit_note_dist", cid))
     if cn["restocked"]:
         cost = conn.execute("SELECT COALESCE(SUM(qty*unit_cost_p),0) FROM credit_note_items WHERE credit_note_id=? AND unit_cost_p IS NOT NULL", (cid,)).fetchone()[0]
         post(conn, cn["issue_date"], "Returned stock %s" % cn["code"], [("1200", cost, 0, None), ("5000", 0, cost, None)], ("credit_note_cogs", cid))
@@ -148,7 +152,14 @@ def on_expense_void(conn, eid):
         _reverse(conn, e, None, today(), "Void of expense", ("expense_void", eid))
 
 
+@_guard
+def on_payout(conn, pid):
+    p = conn.execute("SELECT p.*, COALESCE(a.business_name,a.name) AS dname FROM distributor_payouts p JOIN accounts a ON a.id=p.distributor_id WHERE p.id=?", (pid,)).fetchone()
+    post(conn, p["paid_on"], "Distributor profit paid %s — %s" % (p["code"], p["dname"]), [("2350", p["amount_p"], 0, None), (bank_code(p["method"]), 0, p["amount_p"], None)], ("distributor_payout", pid))
+
+
 def register():
+    events.on("distributor_payout", on_payout)
     events.on("expense_approved", on_expense)
     events.on("expense_voided", on_expense_void)
     events.on("invoice_issued", on_invoice)

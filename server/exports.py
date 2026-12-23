@@ -213,6 +213,89 @@ def invoice_html(inv, st):
     return "".join(out)
 
 
+def invoice_internal_html(inv, st):
+    """The company's own copy: cost, distributor price and who earned what. Never sent to a customer."""
+    e_ = lambda v: "—" if v is None else money(v)
+    dist = inv.get("distributor_name")
+    out = [_head("INTERNAL " + inv["code"], st),
+           "<div style='background:#b3261e;color:#fff;padding:8px 14px;border-radius:8px;font-weight:700;margin-bottom:14px'>INTERNAL COPY — NOT FOR THE CUSTOMER &nbsp;·&nbsp; <span dir='rtl' lang='ar'>نسخة داخلية للشركة — لا تُسلَّم للعميل</span></div>",
+           "<div style='display:flex;justify-content:space-between;gap:20px'><div><b>Customer</b><br>%s<br><br><b>Distributor</b><br>%s</div><div class='right'><b style='font-size:18px'>INVOICE %s</b><br>Issued: %s<br>Due: %s<br>Status: <b>%s</b><br>Created by: %s%s</div></div>" % (
+               e(inv["customer_business"] or inv["customer_name"]), e(dist or "Direct sale"), e(inv["code"]), e(inv["issue_date"]), e(inv["due_date"]), e(inv["status"].replace("_", " ")),
+               e(inv.get("creator_name") or ""), ("<br>Order: " + e(inv["reservation_code"])) if inv.get("reservation_code") else ""),
+           "<table style='margin-top:18px'><tr><th>Product</th><th class='num'>Qty</th><th class='num'>Unit cost</th>%s<th class='num'>Sold at</th><th class='num'>Net sale</th><th class='num'>Cost</th>%s<th class='num'>Company profit</th></tr>" % (
+               ("<th class='num'>Distributor price</th>", "<th class='num'>Distributor profit</th>") if dist else ("", ""))]
+    net = cost = dp = 0
+    missing = False
+    for it in inv["items"]:
+        left = it["qty"] - it["credited_qty"]
+        n, d = it["line_net_p"] - it["credited_net_p"], it["dist_profit_p"] - it["credited_dist_p"]
+        c = None if it["unit_cost_p"] is None else it["cost_p"]
+        missing = missing or c is None
+        net, cost, dp = net + n, cost + (c or 0), dp + d
+        out.append("<tr><td>%s%s</td><td class='num'>%d</td><td class='num'>%s</td>%s<td class='num'>%s</td><td class='num'>%s</td><td class='num'>%s</td>%s<td class='num'>%s</td></tr>" % (
+            e(it["description"]), "<br><small>%d credited</small>" % it["credited_qty"] if it["credited_qty"] else "", left, e_(it["unit_cost_p"]), "<td class='num'>%s</td>" % e_(it["dist_unit_p"]) if dist else "",
+            money(it["unit_price_p"]), money(n), e_(c), "<td class='num'>%s</td>" % money(d) if dist else "", "—" if c is None else _signed(n - c - d)))
+    chg = sum(c["net_p"] - c["credited_net_p"] for c in inv["charges"])
+    profit = net - cost - dp
+    rows_ = [("Goods sold (net)", money(net)), ("Cost of goods", "-" + money(cost))] + ([("Distributor profit", "-" + money(dp))] if dist else [])
+    out.append("</table><table class='tot' style='width:340px;margin-left:auto'>%s<tr class='grand'><td>Company profit on goods</td><td class='num'>%s</td></tr><tr><td>Margin</td><td class='num'>%s</td></tr>" % (
+        "".join("<tr><td>%s</td><td class='num'>%s</td></tr>" % r for r in rows_), _signed(profit), "%.1f%%" % (profit * 100.0 / net) if net else "—"))
+    if chg:
+        out.append("<tr><td>Delivery and other charges billed</td><td class='num'>%s</td></tr>" % money(chg))
+    out.append("<tr><td>VAT (not income)</td><td class='num'>%s</td></tr><tr><td>Invoice total</td><td class='num'>%s</td></tr><tr><td>Paid</td><td class='num'>%s</td></tr><tr><td>Balance due</td><td class='num'>%s</td></tr></table>" % (
+        money(inv["vat_p"]), money(inv["total_p"]), money(inv["paid_p"]), money(inv["due_p"])))
+    if missing:
+        out.append("<p style='color:#b3261e'><b>Some lines have no recorded cost, so the profit above is overstated.</b></p>")
+    out.append("<p class='muted'>Quantities and amounts are after credit notes. Profit is before rent, wages and other overheads.</p></div></body></html>")
+    return "".join(out)
+
+
+def _signed(p):
+    return ("-" if p < 0 else "") + money(abs(p))
+
+
+OFFER_CSS = """
+*{box-sizing:border-box}body{margin:0;font-family:'Segoe UI',Tahoma,Arial,sans-serif;color:#17231c;background:#f4f7f5}
+.w{max-width:1000px;margin:auto;padding:16px}.top{background:#fff;border-radius:14px;padding:16px 20px;border-top:5px solid #14532d;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.top img{height:46px;max-width:60vw;object-fit:contain}.hero{background:#14532d;color:#fff;border-radius:14px;padding:22px 20px;margin:12px 0}.hero h1{margin:0 0 6px;font-size:28px;line-height:1.25;unicode-bidi:plaintext}.hero p{margin:0 0 10px;white-space:pre-line;unicode-bidi:plaintext}
+.till{display:inline-block;background:#f5c518;color:#2a2200;border-radius:8px;padding:5px 12px;font-weight:700;font-size:14px}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.c{background:#fff;border:1px solid #dde6e0;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;position:relative;break-inside:avoid}
+.c .p{aspect-ratio:1;padding:10px;display:grid;place-items:center}.c .p img{width:100%;height:100%;object-fit:contain}.c .t{padding:10px 12px 12px;border-top:1px solid #eef3f0;display:flex;flex-direction:column;gap:4px;flex:1}
+.nm{font-weight:600;font-size:14px;line-height:1.3;flex:1}.pr b{font-size:20px;color:#14532d}.pr s{color:#5b6660;font-size:13px;margin-left:6px}.mq{font-size:12px;color:#5b6660}
+.of{position:absolute;top:8px;left:8px;background:#b3261e;color:#fff;border-radius:7px;font-size:13px;font-weight:700;padding:3px 8px}
+.b{display:inline-block;border:0;background:#14532d;color:#fff;border-radius:10px;padding:12px 18px;font:600 15px inherit;font-family:inherit;text-decoration:none;cursor:pointer}.b.l{background:#fff;color:#14532d;border:1px solid #14532d}
+.act{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}.f{color:#5b6660;font-size:13px;text-align:center;padding:14px}
+@media(max-width:820px){.g{grid-template-columns:repeat(3,1fr)}}@media(max-width:560px){.g{grid-template-columns:repeat(2,1fr);gap:10px}.w{padding:10px}.hero h1{font-size:23px}.act .b{flex:1;text-align:center}}
+@media print{@page{size:A4;margin:10mm}body{background:#fff}.w{max-width:none;padding:0}.act{display:none}.g{grid-template-columns:repeat(4,1fr);gap:8px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+"""
+
+
+def offer_html(d, st, public=True):
+    """The offer's own catalogue: one page that reads well on a phone and prints on A4. Used by the public link and inside the system."""
+    import re
+    import urllib.parse
+    o, logo = d["offer"], _logo_uri()
+    out = ["<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex'><title>%s</title><link rel='icon' href='/media/brand/favicon.png'><style>%s</style></head><body><div class='w'>" % (e(o["title"]), OFFER_CSS),
+           "<div class='top'>%s<div>%s</div></div>" % ("<img src='%s' alt='Topline'>" % logo if logo else "<b>TOPLINE</b>", ("<b>%s</b>" % e(d["seller"])) if d["seller"] else ""),
+           "<div class='hero'><h1>%s</h1>%s<span class='till'>%s → %s</span></div><div class='g'>" % (e(o["title"]), "<p>%s</p>" % e(o["note"]) if o["note"] else "", e(o["valid_from"]), e(o["valid_to"]))]
+    for i in d["items"]:
+        out.append("<div class='c'>%s<div class='p'>%s</div><div class='t'><div class='nm'>%s%s</div><div class='pr'><b>%s</b>%s</div>%s</div></div>" % (
+            "<span class='of'>-%d%%</span>" % i["off_pct"] if i["off_pct"] else "", "<img src='%s' alt=''>" % e(i["image"]) if i["image"] else "", e(i["name"]),
+            "<div dir='rtl' lang='ar'>%s</div>" % e(i["name_ar"]) if i["name_ar"] else "", money(i["price_p"]), "<s>%s</s>" % money(i["normal_p"]) if i["off_pct"] else "",
+            "<div class='mq'>From %d · <span lang='ar'>من %d</span></div>" % (i["min_qty"], i["min_qty"]) if i["min_qty"] > 1 else ""))
+    num = re.sub(r"\D", "", (d["phone"] or "").split("/")[0])
+    num = "44" + num[1:] if num.startswith("0") and len(num) == 11 else num
+    wa = "<a class='b' href='https://wa.me/%s?text=%s' rel='noopener'>Order on WhatsApp · اطلب بالواتساب</a>" % (num, urllib.parse.quote("%s (%s)" % (o["title"], o["code"]))) if 10 <= len(num) <= 15 else ""
+    out.append("</div><div class='act'>%s<a class='b l' href='/app#/offers'>Sign in to order · دخول</a><button class='b l' id='printbtn'>Print / PDF · طباعة</button></div>" % wa)
+    out.append("<div class='f'>%s per sale unit%s. While stocks last.<br>%s · %s</div></div><script src='/js/print.js'></script></body></html>" % (
+        "Prices in GBP", ", excluding VAT" if st.get("vat_registered") == "1" else "", e(st.get("company_name", "")), e(st.get("company_phone", ""))))
+    return "".join(out)
+
+
+OFFER_OVER = """<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex'><title>Topline</title></head>
+<body style='font-family:Segoe UI,Tahoma,Arial,sans-serif;text-align:center;padding:60px 20px;color:#17231c'><h1 lang='ar' dir='rtl'>انتهى هذا العرض</h1><p>This offer has ended.</p><p><a href='/'>Topline</a></p></body></html>"""
+
+
 REASON_EN = {"returned": "Goods returned", "damaged": "Damaged goods", "wrong_item": "Wrong item supplied",
              "expired": "Short-dated / expired goods", "other": "Other"}
 

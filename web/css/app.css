@@ -245,3 +245,18 @@ progress{width:100%;height:10px;accent-color:var(--g700);margin-top:6px}
 .prod .img{position:relative}
 @media (prefers-reduced-motion:reduce){.zoompic img{transition:none}}
 .mlogo-link{display:contents}
+
+/* ---------- basket, scanner, offers, agent ---------- */
+.prod .qty{align-self:stretch;justify-content:space-between}.prod .qty button{width:44px;height:42px}.prod .qty input{flex:1;min-width:0;min-height:42px;font-weight:700}.qty.on{border-color:var(--g700);box-shadow:inset 0 0 0 1px var(--g700)}
+.cartfab{position:fixed;bottom:18px;inset-inline-end:22px;z-index:24;box-shadow:0 8px 24px rgba(10,40,24,.3);min-height:48px}
+.cartrow{display:grid;grid-template-columns:minmax(180px,1fr) auto auto 130px auto;gap:14px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:12px}.cartsum{text-align:end}
+.scanbox{position:relative;border-radius:14px;overflow:hidden;background:#0c1712;aspect-ratio:4/3;max-height:52vh;width:100%}.scanbox[hidden]{display:none}.scanbox video{width:100%;height:100%;object-fit:cover;display:block}
+.scanbox .aim{position:absolute;inset:24% 8%;border:3px solid #fff;border-radius:12px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}.scanbox.hit .aim{border-color:#3ddc84}
+.offers{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}.offers>a:hover{text-decoration:none;border-color:var(--g600)}
+.wachat{display:flex;flex-direction:column;gap:8px;background:var(--g50);border-radius:12px;padding:12px}.wachat>div{max-width:85%;padding:9px 13px;border-radius:12px;white-space:pre-line;overflow-wrap:anywhere}.wachat .me{align-self:flex-start;background:#fff;border:1px solid var(--line)}.wachat .bot{align-self:flex-end;background:#d8f5e3}
+.sendrow,.reqrow{border-bottom:1px solid var(--line);padding-bottom:8px}
+@media (max-width:720px){.cartrow{grid-template-columns:1fr auto;gap:8px 12px}.cartrow>.pc{grid-column:1/-1}.cartsum{grid-column:1}.cartfab{inset-inline:14px;justify-content:center}}
+.tbl .qty{flex:none}
+@media (max-width:720px){.bar .pstack{display:none}.bar{gap:8px 12px}.bar .btn{flex:1;justify-content:center;padding-inline:10px}.tbl.cards td[data-label] .disc{margin-inline-start:0}}
+@media (max-width:720px){.tbl.cards td:has(.disc){flex-wrap:wrap;row-gap:8px}.tbl.cards td:has(.disc)>.disc{flex:1 1 170px}}
+.tier{display:inline-block;direction:ltr;unicode-bidi:isolate}

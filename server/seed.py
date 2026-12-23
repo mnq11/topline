@@ -142,7 +142,7 @@ def seed_demo(conn):
         for p in prods[:3]:
             conn.execute("""INSERT INTO price_rules(product_id,account_id,min_qty,unit_price_p,valid_from,valid_to,label,created_at)
                             VALUES(?,?,?,?,?,?,?,?)""",
-                         (p["id"], c1, 1, int(p["base_price_p"] * 0.85) // 5 * 5, db.today(), db.date_plus(30),
+                         (p["id"], c1, 1, int(p["base_price_p"] * 0.95) // 5 * 5, db.today(), db.date_plus(30),
                           "Launch special", now))
         # distributor 2 does not sell fragrances
         for p in prods:
@@ -215,9 +215,10 @@ def seed_demo(conn):
     conn.execute("UPDATE accounts SET whatsapp_number='+44 7700 900101' WHERE id=?", (c1,))
     whatsapp_in.handle_payload(conn, {"entry": [{"changes": [{"value": {"messages": [{"id": "wamid.demo1", "from": "447700900101", "type": "text",
                                                                                       "text": {"body": "Hi, please send:\nEN-001 x 4\n2 cartons EN-003\nand something for the shop"}}]}}]}]})
+    seed_offers(conn, adm, dist1, c1)
 
 
-WIPE_ORDER = ["wa_messages", "cash_plan_items", "ticket_messages", "tickets", "crm_activities", "leads", "pos_sales", "pos_shifts", "payroll_records", "attendance", "leave_requests", "employees", "production_orders", "bom_items", "boms", "recalls", "non_conformances", "temp_logs", "storage_zones", "stocktake_lines", "stocktakes", "wh_exceptions", "pick_list_items", "pick_lists", "fleet_alert_log", "work_orders", "asset_schedules", "assets", "vehicle_checks", "vehicle_services", "fuel_logs", "outbox", "password_resets", "delivery_events", "deliveries", "vehicles", "bank_lines", "journal_lines", "journal_entries", "supplier_payments", "supplier_bills", "purchase_order_items", "purchase_orders", "suppliers", "stock_transfer_items", "stock_transfers", "warehouse_stock", "event_log", "notifications", "payments", "credit_note_charges", "credit_note_items", "credit_notes", "invoice_charges", "invoice_item_batches",
+WIPE_ORDER = ["offer_sends", "offer_items", "offers", "order_requests", "distributor_payouts", "wa_messages", "cash_plan_items", "ticket_messages", "tickets", "crm_activities", "leads", "pos_sales", "pos_shifts", "payroll_records", "attendance", "leave_requests", "employees", "production_orders", "bom_items", "boms", "recalls", "non_conformances", "temp_logs", "storage_zones", "stocktake_lines", "stocktakes", "wh_exceptions", "pick_list_items", "pick_lists", "fleet_alert_log", "work_orders", "asset_schedules", "assets", "vehicle_checks", "vehicle_services", "fuel_logs", "outbox", "password_resets", "delivery_events", "deliveries", "vehicles", "bank_lines", "journal_lines", "journal_entries", "supplier_payments", "supplier_bills", "purchase_order_items", "purchase_orders", "suppliers", "stock_transfer_items", "stock_transfers", "warehouse_stock", "event_log", "notifications", "payments", "credit_note_charges", "credit_note_items", "credit_notes", "invoice_charges", "invoice_item_batches",
               "invoice_items", "invoices", "expense_files", "container_costs", "expenses", "expense_exports", "container_fx", "fx_cache", "container_items", "containers", "stock_batches", "backorders", "reservation_charges", "reservation_items",
               "reservations", "stock_receipt_items", "stock_receipts", "stock_movements", "inventory_balances",
               "product_visibility_rules", "price_rules", "products", "categories", "sessions", "accounts"]
@@ -241,12 +242,6 @@ def run(conn, demo=True):
     return n
 
 
-if __name__ == "__main__":
-    c = db.connect()
-    db.migrate(c)
-    if "--reset" in sys.argv:
-        wipe(c)
-    print("products seeded:", run(c, demo="--no-demo" not in sys.argv))
 
 
 def seed_container(conn, adm):
@@ -278,3 +273,36 @@ def seed_purchasing(conn):
         po = purchasing.save_po(conn, adm, {"supplier_id": s1["id"], "expected_date": db.date_plus(10), "note": "Demo order",
                                             "items": [{"product_id": p["id"], "qty": 40} for p in prods]})
         purchasing.set_po_status(conn, adm, po["id"], "send")
+
+
+def seed_offers(conn, adm, dist1, customer_id):
+    """One running company offer, one of the distributor's own, a basket request, and a WhatsApp question with the agent's suggested answer."""
+    import json
+    import offers
+    import order_requests
+    import wa_agent
+    pick = lambda cat, n: db.rows(conn.execute("""SELECT p.id, p.base_price_p FROM products p JOIN categories c ON c.id=p.category_id JOIN inventory_balances b ON b.product_id=p.id
+                                                  WHERE c.slug=? AND b.on_hand>=10 ORDER BY p.sort LIMIT ?""", (cat, n)))
+    juice = pick("fruit-juice", 5) + pick("energy-drinks", 2) + pick("snacks", 1)
+    sweet = pick("biscuits", 2) + pick("dates", 2) + pick("tea", 2)
+    for who, title, note, items, pct, token in ((adm, "عروض المشروبات | Drinks offers", "Order this week while stocks last.", juice, 95, "demo-drinks-offer"),
+                                                (dist1, "ضيافة نهاية الأسبوع | Weekend hospitality", None, sweet, 96, "demo-weekend-offer")):
+        if items:
+            o = offers.save(conn, who, {"title": title, "note": note, "valid_from": db.today(), "valid_to": db.date_plus(21),
+                                        "items": [{"product_id": i["id"], "price_p": (i["base_price_p"] * pct // 100 + 4) // 5 * 5} for i in items]})
+            conn.execute("UPDATE offers SET token=? WHERE id=?", (token, o["id"]))
+            offers.set_status(conn, who, o["id"], "active")
+    cust = conn.execute("SELECT * FROM accounts WHERE id=?", (customer_id,)).fetchone()
+    order_requests.create(conn, cust, [{"product_id": i["id"], "qty": q} for i, q in zip(juice, (3, 2, 5))], "Please deliver before noon")
+    text = "السلام عليكم، هل عصير راني مانجو متوفر؟"
+    ans = wa_agent.answer(conn, text, customer_id, [])
+    conn.execute("INSERT INTO wa_messages(wa_message_id,from_number,account_id,msg_type,body,parsed,received_at,intent,reply) VALUES('wamid.demo2','+447700900101',?,'text',?,?,?,?,?)",
+                 (customer_id, text, json.dumps([]), db.now_iso(), ans["intent"], ans["reply"]))
+
+
+if __name__ == "__main__":
+    c = db.connect()
+    db.migrate(c)
+    if "--reset" in sys.argv:
+        wipe(c)
+    print("products seeded:", run(c, demo="--no-demo" not in sys.argv))

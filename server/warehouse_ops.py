@@ -123,6 +123,17 @@ def scan_info(conn, raw):
             "scanned_as": r["scanned_as"], "gs1": r["gs1"], "batch_no": r["batch_no"], "expiry_date": r["expiry_date"], "qty": r["qty"]}
 
 
+def link_code(conn, actor, pid, code, kind):
+    """Scanned an unknown barcode and picked the product by hand: remember it."""
+    if kind not in ("unit", "carton"):
+        raise ApiError(400, "invalid_code", "kind must be unit or carton")
+    cur = one(conn.execute("SELECT barcode, carton_barcode, pick_location FROM products WHERE id=?", (pid,)))
+    if not cur:
+        raise ApiError(404, "product_not_found", "Product not found")
+    cur["barcode" if kind == "unit" else "carton_barcode"] = code
+    return set_labels(conn, actor, pid, cur)
+
+
 def resolve_light(conn, raw):
     r = resolve(conn, raw)
     p = r["product"]
