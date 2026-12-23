@@ -1,5 +1,5 @@
 """Products, effective prices, visibility rules and catalog export data."""
-from db import ApiError, MAX_LINE_QTY, whole, now_iso, rows, today
+from db import ApiError, MAX_LINE_QTY, admin_ids, log_event, notify_many, now_iso, rows, today, tx, whole
 
 
 # ---- visibility -----------------------------------------------------------
@@ -217,3 +217,94 @@ def replace_rules(conn, product_id, rules):
     conn.executemany(
         """INSERT INTO price_rules(product_id,account_id,role_scope,min_qty,unit_price_p,valid_from,valid_to,label,created_at)
            VALUES(?,?,?,?,?,?,?,?,?)""", out)
+
+
+# ---- what a distributor may change -----------------------------------------
+DESCRIPTIVE = ("name", "name_ar", "pack_desc", "units_per_carton", "min_order_qty")
+
+
+def _visible_product(conn, actor, product_id):
+    p = conn.execute("SELECT * FROM products WHERE id=? AND active=1", (product_id,)).fetchone()
+    if not p or (actor["role"] == "distributor" and product_id in hidden_product_ids(conn, actor)):
+        raise ApiError(404, "product_not_found", "Product not found")
+    return p
+
+
+def edit_description(conn, actor, product_id, data):
+    """Name, Arabic name, pack, pieces per carton, minimum order. Price, VAT, cost and visibility stay with the administrator
+    because they apply to every distributor. Administrators are told what changed."""
+    with tx(conn):
+        p = _visible_product(conn, actor, product_id)
+        vals = {}
+        for k in ("name", "name_ar", "pack_desc"):
+            if k in data:
+                vals[k] = str(data[k] or "").strip()[:200] or None
+        if "name" in vals and not vals["name"]:
+            raise ApiError(400, "name_required", "Product name is required")
+        try:
+            if "units_per_carton" in data:
+                vals["units_per_carton"] = _int_or_none(data["units_per_carton"])
+            if "min_order_qty" in data:
+                vals["min_order_qty"] = whole(data["min_order_qty"] or 1)
+        except (TypeError, ValueError):
+            raise ApiError(400, "invalid_number", "Invalid number in product data")
+        for k in ("units_per_carton", "min_order_qty"):
+            if vals.get(k) is not None and not 1 <= vals[k] <= MAX_LINE_QTY:
+                raise ApiError(400, "invalid_number", "%s is out of range" % k)
+        changed = {k: [p[k], v] for k, v in vals.items() if v != p[k]}
+        if changed:
+            conn.execute("UPDATE products SET %s WHERE id=?" % ",".join("%s=?" % k for k in changed), [v[1] for v in changed.values()] + [product_id])
+            log_event(conn, actor["id"], "product.describe", "product", product_id, changes=changed)
+            notify_many(conn, [a for a in admin_ids(conn) if a != actor["id"]], "product_edited", {"product": p["name"], "by": actor["business_name"] or actor["name"]}, "#/catalog")
+    return {"id": product_id, "changed": sorted(changed)}
+
+
+def _own_customers(conn, actor):
+    where, args = ("", []) if actor["role"] == "admin" else (" AND created_by_id=?", [actor["id"]])
+    return rows(conn.execute("SELECT * FROM accounts WHERE role='customer' AND status<>'suspended' AND email NOT LIKE 'walkin@%'" + where + " ORDER BY COALESCE(business_name,name)", args))
+
+
+def customer_prices(conn, actor, product_id):
+    """The price each of the actor's customers pays for one product, and the special price set for them (if any)."""
+    p = _visible_product(conn, actor, product_id)
+    out = []
+    for cu in _own_customers(conn, actor):
+        rules = active_rules(conn, cu).get(product_id, [])
+        own = [r for r in rules if r["account_id"]]
+        plain = [r for r in own if r["min_qty"] == 1 and not r["valid_from"] and not r["valid_to"]]
+        out.append({"id": cu["id"], "code": cu["code"], "name": cu["business_name"] or cu["name"], "price_p": min(r["unit_price_p"] for r in plain) if plain else None,
+                    "normal_p": effective_price(p["base_price_p"], [r for r in rules if not r["account_id"]], 1)["unit_price_p"],
+                    "effective_p": effective_price(p["base_price_p"], rules, 1)["unit_price_p"], "other_rules": len(own) - len(plain)})
+    floor = effective_price(p["base_price_p"], active_rules(conn, actor).get(product_id, []), 1)["unit_price_p"] if actor["role"] == "distributor" else 0
+    return {"product": {k: p[k] for k in ("id", "sku", "sale_unit") + DESCRIPTIVE}, "floor_p": floor, "customers": out}
+
+
+def set_customer_prices(conn, actor, product_id, prices):
+    """prices: [{account_id, unit_price_p | null}]. Only the simple standing price of each listed customer is replaced; dated offers and
+    quantity prices set by the administrator stay. A distributor cannot price below what the distributor pays."""
+    if not isinstance(prices, list) or not all(isinstance(x, dict) for x in prices):
+        raise ApiError(400, "invalid_rule", "prices must be a list")
+    with tx(conn):
+        cur = customer_prices(conn, actor, product_id)
+        mine = {c["id"]: c for c in cur["customers"]}
+        n = 0
+        for x in prices:
+            c = mine.get(x.get("account_id"))
+            if not c:
+                raise ApiError(403, "forbidden", "This customer does not belong to you")
+            try:
+                v = _int_or_none(x.get("unit_price_p"))
+            except (TypeError, ValueError):
+                raise ApiError(400, "invalid_price", "Invalid price")
+            if v == c["price_p"]:
+                continue
+            if v is not None and not 0 < v <= 10 ** 9:
+                raise ApiError(400, "invalid_price", "Invalid price")
+            if v is not None and v < cur["floor_p"]:
+                raise ApiError(409, "below_own_price", "The price for %s is below your own price" % c["name"], customer=c["name"])
+            conn.execute("DELETE FROM price_rules WHERE product_id=? AND account_id=? AND min_qty=1 AND valid_from IS NULL AND valid_to IS NULL", (product_id, c["id"]))
+            if v is not None:
+                conn.execute("INSERT INTO price_rules(product_id,account_id,min_qty,unit_price_p,created_at) VALUES(?,?,1,?,?)", (product_id, c["id"], v, now_iso()))
+            log_event(conn, actor["id"], "product.customer_price", "product", product_id, customer=c["id"], before_p=c["price_p"], after_p=v)
+            n += 1
+    return dict(customer_prices(conn, actor, product_id), updated=n)

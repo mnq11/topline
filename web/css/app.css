@@ -99,7 +99,7 @@ label.f .hint{font-weight:400;color:var(--muted)}
 /* ---------- catalogue ---------- */
 .products{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
 .prod{background:#fff;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow)}
-.prod .img{height:140px;overflow:hidden;display:grid;place-items:center;font-size:46px;background:linear-gradient(135deg,var(--g50),#fff);position:relative}
+.prod .img{aspect-ratio:1/1;overflow:hidden;display:grid;place-items:center;font-size:46px;background:linear-gradient(135deg,var(--g50),#fff);position:relative}
 .prod .img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;padding:10px;box-sizing:border-box}
 .prod .img .sku{position:absolute;top:8px;inset-inline-start:10px;font-size:12px;color:var(--muted);font-weight:600;direction:ltr}
 .prod .img .flag{position:absolute;top:8px;inset-inline-end:8px}
@@ -153,6 +153,17 @@ label.f .hint{font-weight:400;color:var(--muted)}
 .spinner{width:22px;height:22px;border:3px solid var(--g100);border-top-color:var(--g700);border-radius:50%;animation:spin .8s linear infinite;margin:40px auto}
 @keyframes spin{to{transform:rotate(360deg)}}
 
+/* ---------- discounts, charges, receipts, costing ---------- */
+.disc{display:flex;gap:4px;margin-top:6px;width:150px}.disc[hidden]{display:none}.disc input{min-width:0;flex:1}.disc select{width:66px;flex:none;padding-inline:6px}
+.modal .disc{margin-top:0}
+.chgRow{display:grid;grid-template-columns:1fr 1.4fr 110px 90px auto;gap:8px;align-items:end}
+.costRow{display:grid;grid-template-columns:1fr 120px 96px 110px 1fr auto;gap:8px;align-items:end}.costRow .gbp{padding-bottom:10px}
+.g5{grid-template-columns:repeat(5,1fr)}
+.cell{display:flex;flex-direction:column;background:var(--grey-bg);border-radius:8px;padding:5px 10px;font-size:12px}.cell b{font-size:14px;color:var(--ink)}.cell.key{background:var(--g100)}.cell.ok b{color:var(--ok)}.cell.bad b{color:var(--bad)}
+.receipt{min-height:120px}.receipt img{display:block;max-width:100%;max-height:70vh;margin:auto;border-radius:8px;border:1px solid var(--line)}
+input.filled,select.filled{background:var(--ok-bg)}
+progress{width:100%;height:10px;accent-color:var(--g700);margin-top:6px}
+
 /* ---------- responsive ---------- */
 @media (max-width:1000px){
   .g4{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(2,1fr)}
@@ -166,11 +177,12 @@ label.f .hint{font-weight:400;color:var(--muted)}
   button.chip{min-height:40px;display:inline-flex;align-items:center}
   .tbl.cards td a{display:inline-flex;align-items:center;min-height:32px}
   .g2,.g3,.g4{grid-template-columns:1fr 1fr}.tile .v{font-size:23px}
-  .products{grid-template-columns:repeat(2,1fr);gap:10px}.prod .img{height:96px;font-size:38px}
+  .products{grid-template-columns:repeat(2,1fr);gap:10px}.prod .img{font-size:38px}
   .tbl.cards thead{display:none}.tbl.cards,.tbl.cards tbody,.tbl.cards tr,.tbl.cards td{display:block;width:100%}
   .tbl.cards tr{border-bottom:8px solid var(--bg);padding:8px 4px}.tbl.cards td{border:0;padding:4px 12px;display:flex;justify-content:space-between;gap:12px;text-align:end}
   .tbl.cards td::before{content:attr(data-label);color:var(--muted);font-size:12px;font-weight:600;text-align:start}
   .tbl.cards td.nolabel::before{display:none}.tbl.cards td.nolabel{justify-content:flex-end}
+  .ruleRow,.chgRow,.costRow,.g5{grid-template-columns:1fr 1fr}.costRow .gbp{padding:0 0 10px}.disc{margin-inline-start:auto}
   .ruleRow{grid-template-columns:1fr 1fr}.kv{grid-template-columns:1fr}
   .modal-bg{align-items:end;padding:0}.modal{border-radius:16px 16px 0 0;max-height:94vh}
 }

@@ -1,7 +1,8 @@
 """Invoices, payments, overdue handling."""
 from db import ApiError, whole, log_event, notify_many, now_iso, one, rows, set_code, today, tx
-from inventory import allocate_backorders, restock_units
+from inventory import allocate_backorders, parse_date, restock_units
 from orders import line_vat
+from linecalc import share
 import events
 import accounting  # noqa: F401  (registers the ledger handlers)
 
@@ -56,11 +57,33 @@ def get_invoice(conn, iid, actor=None):
     inv["items"] = rows(conn.execute(
         """SELECT ii.*, COALESCE((SELECT SUM(qty) FROM credit_note_items c WHERE c.invoice_item_id=ii.id),0) AS credited_qty
            FROM invoice_items ii WHERE invoice_id=? ORDER BY id""", (iid,)))
+    inv["charges"] = rows(conn.execute(
+        """SELECT ic.*, COALESCE((SELECT SUM(net_p) FROM credit_note_charges c WHERE c.invoice_charge_id=ic.id),0) AS credited_net_p
+           FROM invoice_charges ic WHERE invoice_id=? ORDER BY id""", (iid,)))
+    inv["discount_p"] = sum(i["disc_p"] for i in inv["items"])
     inv["credit_notes"] = rows(conn.execute("SELECT * FROM credit_notes WHERE invoice_id=? ORDER BY id", (iid,)))
     inv["payments"] = rows(conn.execute(
         "SELECT p.*, a.name AS by_name FROM payments p LEFT JOIN accounts a ON a.id=p.by_account_id WHERE invoice_id=? ORDER BY p.id",
         (iid,)))
     return inv
+
+
+def update_invoice(conn, actor, iid, data):
+    """Due date and printed note only. Amounts on an issued invoice are corrected with a credit note, never by editing."""
+    due = parse_date(data.get("due_date"), "due_date")
+    if not due:
+        raise ApiError(400, "invalid_date", "Due date is required")
+    note = str(data.get("note") or "").strip()[:1000] or None
+    with tx(conn):
+        inv = get_invoice(conn, iid)
+        if inv["status"] in ("void", "draft"):
+            raise ApiError(409, "invoice_closed", "This invoice can no longer be changed")
+        if due < inv["issue_date"]:
+            raise ApiError(400, "due_before_issue", "The due date cannot be before the issue date")
+        status = derive_status(inv["total_p"] - inv["credited_p"], inv["paid_p"], due)
+        conn.execute("UPDATE invoices SET due_date=?, note=?, status=? WHERE id=?", (due, note, status, iid))
+        log_event(conn, actor["id"], "invoice.edit", "invoice", iid, due_before=inv["due_date"], due_after=due)
+    return get_invoice(conn, iid)
 
 
 def record_payment(conn, actor, iid, amount_p, method="bank_transfer", reference=None, note=None, idem=None):
@@ -114,7 +137,7 @@ def refresh_overdue(conn):
 REASONS = ("returned", "damaged", "wrong_item", "expired", "other")
 
 
-def create_credit_note(conn, actor, iid, lines, reason, restock=False, note=None):
+def create_credit_note(conn, actor, iid, lines, reason, restock=False, note=None, charge_ids=None):
     """Credit part or all of an invoice. VAT is reversed at the rate of the original line, the invoice balance falls,
     and (optionally) the goods go back into stock. Admin only."""
     if actor["role"] not in ("admin", "accountant"):
@@ -131,7 +154,11 @@ def create_credit_note(conn, actor, iid, lines, reason, restock=False, note=None
             raise ApiError(400, "invalid_qty", "Quantity cannot be negative")
         if q:
             wanted[k] = wanted.get(k, 0) + q
-    if not wanted:
+    try:
+        charge_ids = {whole(x) for x in (charge_ids or [])}
+    except (TypeError, ValueError):
+        raise ApiError(400, "invalid_item", "charge_ids must be a list of ids")
+    if not wanted and not charge_ids:
         raise ApiError(400, "no_items", "Choose at least one item to credit")
     with tx(conn):
         inv = get_invoice(conn, iid)
@@ -146,7 +173,7 @@ def create_credit_note(conn, actor, iid, lines, reason, restock=False, note=None
             left = it["qty"] - it["credited_qty"]
             if q > left:
                 raise ApiError(409, "over_credit", "Only %d of %s can still be credited" % (left, it["description"]), left=left)
-            net = q * it["unit_price_p"]
+            net = share(it["line_net_p"], it["credited_qty"] + q, it["qty"]) - share(it["line_net_p"], it["credited_qty"], it["qty"])   # after discount
             if q == left:                                   # last piece: take the exact remainder so VAT never drifts
                 done_vat = conn.execute("SELECT COALESCE(SUM(line_vat_p),0) FROM credit_note_items WHERE invoice_item_id=?", (k,)).fetchone()[0]
                 vat = it["line_vat_p"] - done_vat
@@ -155,6 +182,16 @@ def create_credit_note(conn, actor, iid, lines, reason, restock=False, note=None
             calc.append((it, q, net, vat))
             net_total += net
             vat_total += vat
+        credit_charges = []
+        for k in sorted(charge_ids):
+            ch = next((x for x in inv["charges"] if x["id"] == k), None)
+            if not ch:
+                raise ApiError(404, "item_not_found", "Charge %s is not on this invoice" % k)
+            if ch["credited_net_p"]:
+                raise ApiError(409, "over_credit", "%s is already credited" % ch["description"], left=0)
+            credit_charges.append(ch)
+            net_total += ch["net_p"]
+            vat_total += ch["vat_p"]
         cur = conn.execute(
             """INSERT INTO credit_notes(invoice_id,customer_account_id,creator_account_id,reason,restocked,issue_date,
                                         subtotal_p,vat_p,total_p,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
@@ -162,6 +199,9 @@ def create_credit_note(conn, actor, iid, lines, reason, restock=False, note=None
              net_total + vat_total, note or None, now_iso()))
         cid = cur.lastrowid
         code = set_code(conn, "credit_notes", cid, "CN")
+        for ch in credit_charges:
+            conn.execute("INSERT INTO credit_note_charges(credit_note_id,invoice_charge_id,description,net_p,vat_rate,vat_p) VALUES(?,?,?,?,?,?)",
+                         (cid, ch["id"], ch["description"], ch["net_p"], ch["vat_rate"], ch["vat_p"]))
         touched = set()
         for it, q, net, vat in calc:
             conn.execute(
@@ -196,6 +236,7 @@ def get_credit_note(conn, cid, actor):
     if not cn:
         raise ApiError(404, "credit_note_not_found", "Credit note not found")
     cn["items"] = rows(conn.execute("SELECT * FROM credit_note_items WHERE credit_note_id=? ORDER BY id", (cid,)))
+    cn["charges"] = rows(conn.execute("SELECT * FROM credit_note_charges WHERE credit_note_id=? ORDER BY id", (cid,)))
     return cn
 
 

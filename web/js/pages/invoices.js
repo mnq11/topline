@@ -2,6 +2,7 @@ import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
 import { statementModal } from '../statement.js';
 import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, table, toast, modal, fmtDate, customerLabel, debounce, empty, clear, spinner } from '../ui.js';
+import { discLabel } from '../linecalc.js';
 
 export default async function (view, params, ctx) {
   if (params.id) return detail(view, params.id, ctx);
@@ -58,7 +59,13 @@ async function detail(view, id, ctx) {
     });
   }
 
-  const canCredit = canFin && !['draft', 'void'].includes(inv.status) && inv.items.some(i => i.qty - i.credited_qty > 0);
+  const canCredit = canFin && !['draft', 'void'].includes(inv.status) && (inv.items.some(i => i.qty - i.credited_qty > 0) || inv.charges.some(c => !c.credited_net_p));
+
+  function editInvoice() {
+    const due = h('input', { type: 'date', dir: 'ltr', min: inv.issue_date, value: inv.due_date }), note = h('textarea', { rows: 3, maxLength: 1000 }, inv.note || '');
+    modal({ title: t('invoice.edit') + ' — ' + inv.code, body: h('div', { class: 'stack' }, h('div', { class: 'notice' }, t('invoice.editHelp')), h('label', { class: 'f' }, t('invoice.due'), due), h('label', { class: 'f' }, t('invoice.noteOn'), note)),
+      footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('common.save'), { kind: 'primary', onclick: async () => { try { await api.patch('/invoices/' + inv.id, { due_date: due.value, note: note.value }); toast(t('common.saved'), 'ok'); close(); ctx.reload(); } catch (e) { toast(errMsg(e), 'bad'); } } })] });
+  }
 
   function creditNote() {
     const reason = h('select', {}, ['returned', 'damaged', 'wrong_item', 'expired', 'other'].map(r => h('option', { value: r }, t('cn.reason_' + r))));
@@ -68,6 +75,7 @@ async function detail(view, id, ctx) {
       const left = i.qty - i.credited_qty;
       return { i, left, q: h('input', { type: 'number', min: 0, max: left, value: '', placeholder: '0', dir: 'ltr', disabled: left <= 0 }) };
     });
+    const chg = inv.charges.map(c => ({ c, x: h('input', { type: 'checkbox', disabled: !!c.credited_net_p }) }));
     modal({
       title: t('cn.title') + ' — ' + inv.code, wide: true,
       body: h('div', { class: 'stack' }, h('div', { class: 'notice' }, t('cn.help')),
@@ -78,12 +86,14 @@ async function detail(view, id, ctx) {
           { label: t('ord.unitPrice'), render: r => money(r.i.unit_price_p), align: 'end' },
           { label: t('cn.qty'), render: r => r.q, align: 'end' },
         ], inputs),
+        chg.map(r => h('label', { class: 'check' }, r.x, `${r.c.description} — ${money(r.c.net_p)}` + (r.c.credited_net_p ? ` (${t('cn.credited')})` : ''))),
         h('div', { class: 'grid g2' }, h('label', { class: 'f' }, t('cn.reason'), reason), h('label', { class: 'f' }, t('ord.note'), note)),
         h('label', { class: 'check' }, restock, t('cn.restock')), h('div', { class: 'muted small' }, t('cn.restockHelp'))),
       footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('cn.issue'), { kind: 'primary', onclick: async () => {
         const items = inputs.filter(r => +r.q.value > 0).map(r => ({ invoice_item_id: r.i.id, qty: +r.q.value }));
-        if (!items.length) return toast(t('cn.pick'), 'bad');
-        try { const r = await api.post(`/admin/invoices/${inv.id}/credit-notes`, { items, reason: reason.value, restock: restock.checked, note: note.value }); toast(t('cn.issued', { code: r.code }), 'ok'); close(); ctx.refreshBadge(); ctx.reload(); }
+        const charge_ids = chg.filter(r => r.x.checked).map(r => r.c.id);
+        if (!items.length && !charge_ids.length) return toast(t('cn.pick'), 'bad');
+        try { const r = await api.post(`/admin/invoices/${inv.id}/credit-notes`, { items, charge_ids, reason: reason.value, restock: restock.checked, note: note.value }); toast(t('cn.issued', { code: r.code }), 'ok'); close(); ctx.refreshBadge(); ctx.reload(); }
         catch (e) { toast(errMsg(e), 'bad'); }
       } })],
     });
@@ -93,6 +103,7 @@ async function detail(view, id, ctx) {
     h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print`, target: '_blank' }, svg('print'), t('invoice.print')),
     inv.reservation_id ? btn(inv.reservation_code, { icon: 'orders', onclick: () => ctx.nav('orders/' + inv.reservation_id) }) : null,
     canFin && inv.due_p > 0 && inv.status !== 'void' ? btn(t('invoice.recordPayment'), { kind: 'primary', icon: 'plus', onclick: pay }) : null,
+    canFin && !['draft', 'void'].includes(inv.status) ? btn(t('invoice.edit'), { icon: 'edit', onclick: editInvoice }) : null,
     canCredit ? btn(t('cn.create'), { icon: 'edit', onclick: creditNote }) : null,
     S.dev && isAdmin && inv.due_p > 0 ? btn(t('dev.ageInvoice'), { small: true, onclick: async () => { await api.post('/dev/age-invoice', { id: inv.id, days: 30 }); await api.post('/dev/run-cron'); toast(t('dev.cronDone'), 'ok'); ctx.reload(); } }) : null);
 
@@ -106,17 +117,18 @@ async function detail(view, id, ctx) {
   view.append(h('div', { class: 'stack' }, actions, delBox,
     h('div', { class: 'grid g2' },
       h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, inv.code), badge('invoice', inv.status)),
-        h('dl', { class: 'kv' }, h('dt', {}, t('ord.customer')), h('dd', {}, customerLabel(inv)), h('dt', {}, t('invoice.issued_on')), h('dd', {}, fmtDate(inv.issue_date)), h('dt', {}, t('invoice.due')), h('dd', {}, fmtDate(inv.due_date)))),
+        h('dl', { class: 'kv' }, h('dt', {}, t('ord.customer')), h('dd', {}, customerLabel(inv)), h('dt', {}, t('invoice.issued_on')), h('dd', {}, fmtDate(inv.issue_date)), h('dt', {}, t('invoice.due')), h('dd', {}, fmtDate(inv.due_date)), inv.note ? [h('dt', {}, t('ord.note')), h('dd', {}, inv.note)] : null)),
       h('div', { class: 'card' }, h('div', { class: 'muted' }, t('invoice.balance')), h('div', { style: { fontSize: '34px', fontWeight: 800 }, class: 'num' }, money(inv.due_p)),
         h('div', { class: 'muted small' }, t('invoice.paidOf', { paid: money(inv.paid_p), total: money(inv.total_p) })),
         inv.credited_p ? h('div', { class: 'muted small' }, t('cn.creditedTotal'), ': −', money(inv.credited_p)) : null,
         inv.refund_due_p ? h('div', { class: 'notice warn', style: { marginTop: '8px' } }, t('cn.refundDue'), ': ', h('b', {}, money(inv.refund_due_p))) : null)),
     h('div', { class: 'card flush' }, table([
       { label: t('invoice.desc'), render: i => h('span', { dir: 'ltr' }, i.description) }, { label: t('ord.qty'), render: i => i.qty, align: 'end' },
-      { label: t('ord.unitPrice'), render: i => money(i.unit_price_p), align: 'end' }, vatOn ? { label: t('ord.vat'), render: i => i.vat_rate + '%', align: 'end' } : null,
+      { label: t('ord.unitPrice'), render: i => money(i.unit_price_p), align: 'end' }, inv.discount_p ? { label: t('disc.label'), render: discLabel, align: 'end' } : null, vatOn ? { label: t('ord.vat'), render: i => i.vat_rate + '%', align: 'end' } : null,
       { label: t('ord.net'), render: i => money(i.line_net_p), align: 'end' },
       inv.credited_p ? { label: t('cn.credited'), render: i => i.credited_qty || '—', align: 'end' } : null,
     ].filter(Boolean), inv.items), h('div', { style: { padding: '14px 18px' } }, h('div', { class: 'sum num' },
+      inv.charges.map(c => h('div', {}, h('span', {}, c.description), h('span', {}, money(c.net_p)))),
       h('div', {}, h('span', {}, t('ord.net')), h('span', {}, money(inv.subtotal_p))), vatOn ? h('div', {}, h('span', {}, t('ord.vat')), h('span', {}, money(inv.vat_p))) : null,
       h('div', { class: 'grand' }, h('span', {}, t('ord.total')), h('span', {}, money(inv.total_p)))))),
     inv.credit_notes.length ? h('div', { class: 'card flush' }, h('div', { style: { padding: '16px 18px 0' } }, h('h2', {}, t('cn.list'))),

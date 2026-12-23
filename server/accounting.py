@@ -119,7 +119,38 @@ def on_supplier_payment(conn, spid):
     post(conn, p["paid_at"], "Payment of %s" % p["bcode"], [("2000", p["amount_p"], 0, None), (bank_code(p["method"]), 0, p["amount_p"], None)], ("supplier_payment", spid))
 
 
+EXPENSE_CODES = {"freight": "5200", "clearance": "5200", "port": "5200", "transport": "5200", "fuel": "5200", "rent": "5400", "utilities": "5400", "bank": "5600"}
+
+
+def expense_account(conn, e):
+    """Container costs settle the 'goods received not invoiced' account that the stock receipt credits at landed cost. A cost approved after
+    the container was received cannot change stock that may already be sold, so it goes straight to cost of sales."""
+    if e["container_id"]:
+        used = conn.execute("SELECT 1 FROM container_costs WHERE expense_id=?", (e["id"],)).fetchone()
+        st = conn.execute("SELECT status FROM containers WHERE id=?", (e["container_id"],)).fetchone()
+        return "2100" if used or (st and st["status"] == "draft") else "5000"
+    code = EXPENSE_CODES.get(e["category"], "5300")
+    r = conn.execute("SELECT active FROM ledger_accounts WHERE code=?", (code,)).fetchone()
+    return code if r and r["active"] else "5300"
+
+
+@_guard
+def on_expense(conn, eid):
+    e = conn.execute("SELECT * FROM expenses WHERE id=?", (eid,)).fetchone()
+    post(conn, e["expense_date"], "Expense %s — %s" % (e["code"], e["vendor"]),
+         [(expense_account(conn, e), e["cost_p"], 0, None), ("2210", e["total_p"] - e["cost_p"], 0, None), (bank_code(e["pay_method"]), 0, e["total_p"], None)], ("expense", eid))
+
+
+@_guard
+def on_expense_void(conn, eid):
+    e = conn.execute("SELECT * FROM journal_entries WHERE source_type='expense' AND source_id=?", (eid,)).fetchone()
+    if e:
+        _reverse(conn, e, None, today(), "Void of expense", ("expense_void", eid))
+
+
 def register():
+    events.on("expense_approved", on_expense)
+    events.on("expense_voided", on_expense_void)
     events.on("invoice_issued", on_invoice)
     events.on("payment", on_payment)
     events.on("credit_note", on_credit_note)
@@ -238,9 +269,10 @@ def vat_return(conn, date_from, date_to):
     sales = (tot["4000"]["credit_p"] - tot["4000"]["debit_p"]) - (tot["4100"]["debit_p"] - tot["4100"]["credit_p"])
     a, b = _range(date_from, date_to)
     purchases = conn.execute("SELECT COALESCE(SUM(net_p),0) FROM supplier_bills WHERE status<>'void' AND bill_date BETWEEN ? AND ?", (a, b)).fetchone()[0]
+    purchases += conn.execute("SELECT COALESCE(SUM(net_p),0) FROM expenses WHERE status='approved' AND expense_date BETWEEN ? AND ?", (a, b)).fetchone()[0]
     boxes = {"box1": out_vat, "box2": 0, "box3": out_vat, "box4": in_vat, "box5": out_vat - in_vat, "box6": sales, "box7": purchases, "box8": 0, "box9": 0}
     return {"date_from": date_from, "date_to": date_to, "boxes": boxes, "pay_hmrc": boxes["box5"] >= 0,
-            "note": "Box 6 is sales net of credit notes; box 7 is supplier bills before VAT in the period."}
+            "note": "Box 6 is sales net of credit notes; box 7 is supplier bills and approved expenses before VAT in the period."}
 
 
 def general_ledger(conn, code, date_from=None, date_to=None):
@@ -426,7 +458,9 @@ def _candidates(conn, line):
     return [dict(r, type="supplier_payment") for r in conn.execute(
         """SELECT p.id, b.code AS ref, p.amount_p, p.paid_at AS date, s.name AS party FROM supplier_payments p JOIN supplier_bills b ON b.id=p.bill_id
            JOIN suppliers s ON s.id=p.supplier_id WHERE p.method<>'cash' AND p.amount_p=? AND p.paid_at BETWEEN ? AND ?
-           AND p.id NOT IN (SELECT match_id FROM bank_lines WHERE match_type='supplier_payment')""", (-line["amount_p"], lo, hi))]
+           AND p.id NOT IN (SELECT match_id FROM bank_lines WHERE match_type='supplier_payment')""", (-line["amount_p"], lo, hi))] + [dict(r, type="expense") for r in conn.execute(
+        """SELECT id, code AS ref, total_p AS amount_p, expense_date AS date, vendor AS party FROM expenses WHERE status='approved' AND pay_method<>'cash'
+           AND total_p=? AND expense_date BETWEEN ? AND ? AND id NOT IN (SELECT match_id FROM bank_lines WHERE match_type='expense')""", (-line["amount_p"], lo, hi))]
 
 
 def bank_lines(conn, status="unmatched"):
@@ -444,7 +478,7 @@ def match_line(conn, actor, line_id, match_type, match_id):
             raise ApiError(404, "line_not_found", "Bank line not found")
         if l["match_type"]:
             raise ApiError(409, "already_matched", "This line is already matched")
-        if match_type not in ("payment", "supplier_payment") or not any(c["id"] == match_id and c["type"] == match_type for c in _candidates(conn, l)):
+        if match_type not in ("payment", "supplier_payment", "expense") or not any(c["id"] == match_id and c["type"] == match_type for c in _candidates(conn, l)):
             raise ApiError(409, "no_such_candidate", "That payment does not match this line")
         conn.execute("UPDATE bank_lines SET match_type=?, match_id=? WHERE id=?", (match_type, match_id, line_id))
         log_event(conn, actor["id"], "bank.match", "bank_line", line_id)

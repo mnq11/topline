@@ -58,6 +58,7 @@ const ICONS = {
   quality: '<path d="M10 3v11a4 4 0 1 0 4 0V3z"/><path d="M12 9v6"/>',
   maintenance: '<path d="M14 6l4 4-9 9H5v-4z"/><path d="M12 8l4 4"/>',
   deliveries: '<path d="M2 6h11v10H2z"/><path d="M13 9h4l3 3v4h-7z"/><circle cx="6" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>',
+  expenses: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   chevL: '<path d="M15 5l-7 7 7 7"/>',
   chevR: '<path d="M9 5l7 7-7 7"/>',
   receivables: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',

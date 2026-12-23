@@ -128,3 +128,10 @@ A 3D turntable was tried and dropped: a single front photo cannot give a true ba
 
 * **Server with a disk (recommended for real use):** `Dockerfile` / `docker-compose.yml`.
 * **Vercel (preview / demo only, data is not persistent):** see `docs/VERCEL.md`.
+
+## Expenses, discounts, container currency (migration 016)
+- **Expenses** (`#/expenses`, admin + accountant): photograph a receipt, the text is read in the browser (Tesseract, files in `web/vendor`, English print), a person checks the fields, the administrator approves. Only approved expenses reach the ledger, container costs and the numbered CSV/Excel export.
+- **Orders**: discount per line (% or amount) and shipping / other charges; editable until invoiced. A distributor cannot go below the distributor's own price.
+- **Distributor**: edits product descriptions and sets prices for own customers. Base price, VAT and cost stay with the administrator.
+- **Containers**: goods and costs in their original currency, one saved rate per currency (daily rate from open.er-api.com, or typed), approved expenses added automatically until received, selling price and net profit per product.
+- **Settings > Invoice**: bank details, payment terms and footer printed on invoices.

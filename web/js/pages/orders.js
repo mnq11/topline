@@ -1,6 +1,7 @@
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
-import { h, btn, money, badge, pill, toast, table, countdown, fmtDate, fmtDateTime, customerLabel, confirmBox, debounce, empty, clear, spinner, prodCell, pstack } from '../ui.js';
+import { h, btn, money, badge, pill, toast, table, countdown, fmtDate, fmtDateTime, customerLabel, confirmBox, debounce, empty, clear, spinner, prodCell, pstack, modal } from '../ui.js';
+import { discLabel, discountInput, chargesEditor } from '../linecalc.js';
 
 export default async function (view, params, ctx) {
   if (params.id) return detail(view, params.id, ctx);
@@ -53,6 +54,26 @@ async function detail(view, id, ctx) {
   if (canAct && (o.status === 'active' || o.status === 'backordered')) actions.append(btn(t('ord.cancel'), { kind: 'danger', icon: 'x', onclick: async () => {
     if (await confirmBox(t('ord.cancelConfirm'), { danger: true })) act(() => api.post(`/reservations/${o.id}/cancel`), t('ord.cancelled'))();
   } }));
+  if (canAct && (o.status === 'active' || o.status === 'backordered')) actions.append(btn(t('disc.edit'), { icon: 'pricing', onclick: editPricing }));
+  function editPricing() {
+    const rows = o.items.map(i => ({ i, d: discountInput(i.disc_kind ? { kind: i.disc_kind, value: i.disc_value } : null, i.name) }));
+    const rates = [...new Set(o.items.map(i => i.vat_rate))];
+    const ch = chargesEditor(o.charges, { vatOn, defaultRate: rates.length === 1 && [0, 5, 20].includes(rates[0]) ? rates[0] : 20 });
+    const send = async (close, override) => {
+      const items = rows.map(r => ({ id: r.i.id, d: r.d.get() })), charges = ch.get();
+      if (!charges || items.some(x => Number.isNaN(x.d))) return toast(t('err.invalid_amount'), 'bad');
+      try {
+        await api.put(`/reservations/${o.id}/pricing`, { items: items.map(x => ({ id: x.id, disc_kind: x.d?.kind, disc_value: x.d?.value })), charges, override_credit: override });
+        toast(t('common.saved'), 'ok'); close(); ctx.reload();
+      } catch (e) {
+        if (['credit_limit_exceeded', 'credit_hold'].includes(e.code) && S.user.role === 'admin' && !override && await confirmBox(errMsg(e) + ' — ' + t('cr.overrideAsk'), { danger: true, okLabel: t('cr.override') })) return send(close, true);
+        toast(errMsg(e), 'bad');
+      }
+    };
+    modal({ title: t('disc.edit') + ' — ' + o.code, wide: true, body: h('div', { class: 'stack' }, h('div', { class: 'muted small' }, t('disc.help')),
+      rows.map(r => h('div', { class: 'row between' }, h('div', { class: 'grow' }, prodCell(r.i.sku, r.i.name, `${r.i.qty_requested} × ${money(r.i.unit_price_p)}`)), r.d.el)), h('h3', {}, t('chg.title')), ch.el),
+      footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('common.save'), { kind: 'primary', onclick: () => send(close, false) })] });
+  }
   if (o.invoice_id) actions.append(btn(t('ord.viewInvoice', { code: o.invoice_code }), { icon: 'invoices', onclick: () => ctx.nav('invoices/' + o.invoice_id) }));
   if (S.dev && S.user.role === 'admin' && o.status === 'active') actions.append(btn(t('dev.age'), { small: true, onclick: act(async () => { await api.post('/dev/age-reservation', { id: o.id, hours: 6 * 24 }); }, t('dev.aged')) }),
     btn(t('dev.runCron'), { small: true, onclick: act(() => api.post('/dev/run-cron'), t('dev.cronDone')) }));
@@ -63,8 +84,9 @@ async function detail(view, id, ctx) {
     { label: t('ord.reserved'), render: i => i.qty_reserved ? pill(i.qty_reserved, 'ok') : '—', align: 'end' },
     { label: t('ord.waiting'), render: i => o.source === 'backorder' ? '—' : (i.qty_requested - i.qty_reserved ? pill(i.qty_requested - i.qty_reserved, 'warn') : '—'), align: 'end' },
     { label: t('ord.unitPrice'), render: i => money(i.unit_price_p), align: 'end' },
-    { label: t('ord.lineTotal'), render: i => money(i.qty_reserved * i.unit_price_p), align: 'end' },
-  ], o.items);
+    o.items.some(i => i.disc_kind) ? { label: t('disc.label'), render: i => i.disc_p ? discLabel(i) : i.disc_kind === 'pct' ? i.disc_value / 100 + '%' : i.disc_kind ? money(i.disc_value) : '—', align: 'end' } : null,
+    { label: t('ord.lineTotal'), render: i => money(i.line_net_p), align: 'end' },
+  ].filter(Boolean), o.items);
 
   const bo = o.backorders.length ? h('div', { class: 'card flush' }, h('div', { style: { padding: '16px 18px 0' } }, h('h2', {}, t('nav.backorders'))), table([
     { label: t('ord.code'), render: b => b.code }, { label: t('inv.product'), render: b => h('span', { dir: 'ltr' }, b.name) },
@@ -83,6 +105,7 @@ async function detail(view, id, ctx) {
       h('div', { class: 'card' }, c ? [h('div', { class: 'muted' }, t('ord.expiresIn')), h('div', { class: 'countdown ' + (c.soon ? 'soon' : ''), style: { fontSize: '34px' } }, c.text), h('div', { class: 'muted small' }, fmtDateTime(o.expires_at))] :
         [h('div', { class: 'muted' }, t('ord.net')), h('div', { style: { fontSize: '30px', fontWeight: 800 } }, money(o.net_p))])),
     h('div', { class: 'card flush' }, lines, h('div', { style: { padding: '14px 18px' } }, h('div', { class: 'sum num' },
+      o.charges.length ? [h('div', {}, h('span', {}, t('chg.goods')), h('span', {}, money(o.goods_p))), o.charges.map(c => h('div', {}, h('span', {}, c.description || t('chg.' + c.kind)), h('span', {}, money(c.amount_p))))] : null,
       h('div', {}, h('span', {}, t('ord.net')), h('span', {}, money(o.net_p))), vatOn ? h('div', {}, h('span', {}, t('ord.vat')), h('span', {}, money(o.vat_p))) : null,
       h('div', { class: 'grand' }, h('span', {}, t('ord.total')), h('span', {}, money(o.total_p)))))), bo));
 }

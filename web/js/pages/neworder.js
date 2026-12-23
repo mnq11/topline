@@ -1,6 +1,7 @@
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
 import { h, btn, money, pill, toast, debounce, empty, CAT_EMOJI, catName, clear, spinner, customerLabel, confirmBox, prodCell, pstack } from '../ui.js';
+import { discount, discountInput, chargesEditor, vatOf } from '../linecalc.js';
 
 export default async function (view, params, ctx) {
   ctx.setTitle(t('nav.neworder'));
@@ -8,9 +9,14 @@ export default async function (view, params, ctx) {
   const customers = await api.get('/accounts?role=customer');
   const st = { q: '', cat: 'all', onlyCart: false };
   let products = [], busy = false;
+  cart.disc = cart.disc || {};
+  // default VAT on delivery follows the goods when they all share one rate
+  const goodsRate = () => { const r = [...new Set(Object.keys(cart.items).map(id => products.find(p => String(p.id) === id)).filter(Boolean).map(p => p.vat_rate))]; return r.length === 1 && [0, 5, 20].includes(r[0]) ? r[0] : 20; };
+  const charges = chargesEditor(cart.charges, { vatOn, defaultRate: goodsRate, onchange: () => { cart.charges = charges.get() || cart.charges; summary(); } });
   const body = h('div', {}), bar = h('div', { class: 'bar' });
   const unitAt = (p, q) => { let price = p.unit_price_p; for (const x of p.tiers || []) if (q >= x.min_qty) price = x.unit_price_p; return price; };
   const rowFns = [];
+  const discOf = (p, q) => { const d = cart.disc[p.id]; return d && Number.isFinite(d.value) ? discount(d, q, q, unitAt(p, q)) : 0; };
 
   const sel = h('select', { onchange: e => { cart.customerId = e.target.value; load(); } },
     h('option', { value: '' }, t('ord.chooseCustomer')),
@@ -62,12 +68,15 @@ export default async function (view, params, ctx) {
 
   function row(p) {
     const qty = h('input', { type: 'number', min: 0, value: cart.items[p.id] || '', placeholder: '0', inputmode: 'numeric', 'aria-label': p.name });
-    const price = h('span', { class: 'num' }), total = h('span', { class: 'num', style: { fontWeight: 700 } }), flag = h('div', {});
+    const price = h('span', { class: 'num' }), total = h('span', { class: 'num', style: { fontWeight: 700 } }), flag = h('div', {}), was = h('div', { class: 'muted tiny num' });
+    const disc = discountInput(cart.disc[p.id], p.name, d => { if (d) cart.disc[p.id] = d; else delete cart.disc[p.id]; update(); summary(); });
     const tiers = (p.tiers || []).map(x => h('span', { class: 'tier' }, `${x.min_qty}+ → ${money(x.unit_price_p)}`));
     const set = n => { n = Math.max(0, parseInt(n, 10) || 0); if (n) cart.items[p.id] = n; else delete cart.items[p.id]; qty.value = n || ''; update(); summary(); };
     const update = () => {
       const q = cart.items[p.id] || 0, up = unitAt(p, q || 1);
-      price.textContent = money(up); total.textContent = q ? money(q * up) : '—';
+      const off = q ? discOf(p, q) : 0;
+      disc.el.hidden = !q;
+      price.textContent = money(up); total.textContent = q ? money(q * up - off) : '—'; was.textContent = off ? `${money(q * up)} − ${money(off)}` : '';
       clear(flag);
       if (q && q < (p.min_order_qty || 1)) flag.append(pill(t('ord.minOrder', { n: p.min_order_qty }), 'bad'));
       else if (q && q > p.available) flag.append(pill(p.available > 0 ? t('ord.partial', { held: p.available, wait: q - p.available }) : t('ord.allBackorder', { n: q }), 'warn'));
@@ -79,18 +88,19 @@ export default async function (view, params, ctx) {
       h('td', { 'data-label': t('inv.product') }, prodCell(p.sku, p.name, p.sku + ' · ' + (p.pack_desc || ''), { size: 'lg' })),
       h('td', { 'data-label': t('ord.unitPrice'), class: 'r' }, price, h('div', { class: 'tiers' }, tiers)),
       h('td', { 'data-label': t('inv.available'), class: 'r' }, p.available > 0 ? h('span', { class: 'num' }, p.available) : pill(t('avail.on_request'), 'info')),
-      h('td', { 'data-label': t('ord.qty') }, h('div', { class: 'qty' }, h('button', { type: 'button', onclick: () => set((cart.items[p.id] || 0) - 1) }, '−'), qty, h('button', { type: 'button', onclick: () => set((cart.items[p.id] || 0) + 1) }, '+')), flag),
-      h('td', { 'data-label': t('ord.lineTotal'), class: 'r' }, total));
+      h('td', { 'data-label': t('ord.qty') }, h('div', { class: 'qty' }, h('button', { type: 'button', onclick: () => set((cart.items[p.id] || 0) - 1) }, '−'), qty, h('button', { type: 'button', onclick: () => set((cart.items[p.id] || 0) + 1) }, '+')), disc.el, flag),
+      h('td', { 'data-label': t('ord.lineTotal'), class: 'r' }, total, was));
   }
 
   function totals() {
-    let lines = 0, units = 0, held = 0, wait = 0, net = 0, vat = 0;
+    let lines = 0, units = 0, held = 0, wait = 0, net = 0, vat = 0, off = 0, extra = 0;
     for (const [id, q] of Object.entries(cart.items)) {
       const p = products.find(x => String(x.id) === id); if (!p) continue;
       lines++; units += q; const h2 = Math.min(q, Math.max(p.available || 0, 0)); held += h2; wait += q - h2;
-      const n = q * unitAt(p, q); net += n; if (vatOn) vat += Math.floor((n * p.vat_rate + 50) / 100);
+      const d = discOf(p, q), n = q * unitAt(p, q) - d; net += n; off += d; if (vatOn) vat += Math.floor((n * p.vat_rate + 50) / 100);
     }
-    return { lines, units, held, wait, net, vat };
+    if (lines) for (const c of charges.get() || []) { net += c.amount_p; extra += c.amount_p; if (vatOn) vat += vatOf(c.amount_p, c.vat_rate); }
+    return { lines, units, held, wait, net, vat, off, extra };
   }
 
   function summary() {
@@ -101,6 +111,7 @@ export default async function (view, params, ctx) {
       h('div', {}, h('div', { class: 'muted small' }, t('ord.summary')), h('b', {}, t('ord.lines', { n: s.lines })), ' · ', t('ord.units', { n: s.units })),
       s.lines ? pstack(Object.keys(cart.items).map(id => (products.find(x => String(x.id) === id) || {}).sku), s.lines, 5) : null,
       s.held ? pill(t('ord.willHold', { n: s.held }), 'ok') : null, s.wait ? pill(t('ord.willWait', { n: s.wait }), 'warn') : null,
+      s.off ? pill(t('disc.label') + ' −' + money(s.off), 'info') : null, s.extra ? pill(t('chg.title') + ' ' + money(s.extra), '') : null,
       h('div', { class: 'grow' }),
       h('div', { class: 'num', style: { textAlign: 'end' } }, vatOn ? h('div', { class: 'muted small' }, t('ord.net'), ' ', money(s.net), ' + ', t('ord.vat'), ' ', money(s.vat)) : null,
         h('b', { style: { fontSize: '20px' } }, money(s.net + s.vat))),
@@ -111,10 +122,12 @@ export default async function (view, params, ctx) {
     if (busy) return; busy = true; summary();
     try {
       cart.key = cart.key || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-      const items = Object.entries(cart.items).map(([id, q]) => ({ product_id: +id, qty: q }));
-      const r = await api.post('/reservations', { customer_id: +cart.customerId, items, note: note.value, override_credit: override }, { 'Idempotency-Key': cart.key });
+      const items = Object.entries(cart.items).map(([id, q]) => ({ product_id: +id, qty: q, disc_kind: cart.disc[id]?.kind, disc_value: cart.disc[id]?.value }));
+      const chg = charges.get();
+      if (!chg || items.some(i => Number.isNaN(i.disc_value) || (i.disc_kind && i.disc_value == null))) { busy = false; summary(); return toast(t('err.invalid_amount'), 'bad'); }
+      const r = await api.post('/reservations', { customer_id: +cart.customerId, items, charges: chg, note: note.value, override_credit: override }, { 'Idempotency-Key': cart.key });
       const held = r.order.items.reduce((a, i) => a + i.qty_reserved, 0), wait = r.order.backorders.reduce((a, b) => a + b.qty_needed, 0);
-      cart.items = {}; cart.key = null; note.value = '';
+      cart.items = {}; cart.disc = {}; cart.charges = []; cart.key = null; note.value = '';
       toast(wait ? t('ord.placedPartial', { code: r.order.code, held, wait }) : t('ord.placed', { code: r.order.code, held, days: S.settings.reservation_hold_days }), 'ok');
       ctx.refreshBadge(); ctx.nav('orders/' + r.order.id);
     } catch (e) {
@@ -134,6 +147,6 @@ export default async function (view, params, ctx) {
       h('div', { class: 'notice', style: { marginTop: '10px' } }, t('ord.rule', { days: S.settings.reservation_hold_days }))),
     h('div', { class: 'row' }, h('div', { class: 'grow', style: { minWidth: '200px' } }, search),
       h('label', { class: 'check small' }, h('input', { type: 'checkbox', onchange: e => { st.onlyCart = e.target.checked; draw(); } }), t('ord.onlyCart'))),
-    body), bar);
+    body, h('div', { class: 'card stack' }, h('h2', {}, t('chg.title')), charges.el)), bar);
   await load();
 }

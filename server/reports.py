@@ -59,6 +59,7 @@ def dashboard(conn, actor):
         out["unconfirmed_prices"] = one(conn.execute("SELECT COUNT(*) n FROM products WHERE active=1 AND price_confirmed=0"))["n"]
         import purchasing
         out["payables"] = purchasing.summary(conn)
+        out["expenses_pending"] = one(conn.execute("SELECT COUNT(*) n FROM expenses WHERE status='pending'"))["n"]
     elif ow:
         out["pending_approvals"] = one(conn.execute(
             "SELECT COUNT(*) n FROM accounts WHERE status='pending_approval'"))["n"] if actor["role"] == "admin" else 0
@@ -73,6 +74,8 @@ def dashboard(conn, actor):
                       COUNT(*) products FROM inventory_balances b JOIN products p ON p.id=b.product_id WHERE p.active=1"""))
         out.update(stock=s)
         out.update(inventory_alerts(conn))
+        if actor["role"] == "admin":
+            out["expenses_pending"] = one(conn.execute("SELECT COUNT(*) n FROM expenses WHERE status='pending'"))["n"]
     if actor["role"] == "warehouse":                           # a storekeeper does not see the money side
         for k in ("outstanding_p", "open_invoices", "overdue_p", "overdue_invoices"):
             out.pop(k, None)

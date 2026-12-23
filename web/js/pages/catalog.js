@@ -1,7 +1,7 @@
 import { t, getLang } from '../i18n.js';
 import { bigPicture } from '../zoompic.js';
 import { api, errMsg } from '../api.js';
-import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, toast, modal, debounce, empty, CAT_EMOJI, catName, customerLabel, spinner, clear } from '../ui.js';
+import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, toast, modal, debounce, empty, CAT_EMOJI, catName, customerLabel, spinner, clear, table } from '../ui.js';
 
 function availability(a) { return a <= 0 ? 'on_request' : a <= 10 ? 'low' : 'in_stock'; }
 
@@ -79,6 +79,7 @@ export default async function (view, params, ctx) {
         staff || isAdmin ? h('div', { class: 'row' },
           staff && p.active !== 0 ? btn(t('cat.add'), { small: true, icon: 'plus', onclick: () => addToCart(p) }) : null,
           rawMode() ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => editProduct(p) }) : null,
+          role === 'distributor' ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => distributorEdit(p) }) : null,
           p.active === 0 ? pill(t('cat.inactive'), 'bad') : null) : null));
   }
 
@@ -86,6 +87,28 @@ export default async function (view, params, ctx) {
     S.cart.items[p.id] = (S.cart.items[p.id] || 0) + (S.cart.items[p.id] ? 1 : (p.min_order_qty || 1));
     if (asId && !S.cart.customerId) S.cart.customerId = asId;
     toast(t('cat.added', { name: p.name, n: Object.keys(S.cart.items).length }), 'ok');
+  }
+
+  // Distributor: product description + a price per own customer
+  async function distributorEdit(p) {
+    const d = await api.get(`/products/${p.id}/customer-prices`), pr = d.product, f = {};
+    const lab = (k, label, el) => { f[k] = el; return h('label', { class: 'f' }, label, el); };
+    const v = x => x == null ? '' : x;
+    const rows = d.customers.map(c => ({ c, el: h('input', { inputmode: 'decimal', dir: 'ltr', placeholder: penceToPounds(c.normal_p), value: c.price_p != null ? penceToPounds(c.price_p) : '', 'aria-label': t('dp.priceFor', { name: c.name }) }) }));
+    const all = h('input', { inputmode: 'decimal', dir: 'ltr', 'aria-label': t('dp.sameForAll') });
+    modal({ title: pr.name, wide: true, body: h('div', { class: 'stack' }, h('h3', {}, t('dp.prices')), h('div', { class: 'muted small' }, t('dp.pricesHelp', { price: money(d.floor_p) })),
+      rows.length ? [h('div', { class: 'row' }, h('span', {}, t('dp.sameForAll')), h('div', { style: { width: '120px' } }, all), btn(t('dp.fill'), { small: true, onclick: () => rows.forEach(r => { r.el.value = all.value; }) })),
+        table([{ label: t('ord.customer'), render: r => h('span', {}, r.c.name, r.c.other_rules ? h('div', { class: 'muted tiny' }, t('dp.otherRules', { n: r.c.other_rules, price: money(r.c.effective_p) })) : null) },
+          { label: t('dp.normal'), render: r => money(r.c.normal_p), align: 'end' }, { label: t('dp.special') + ' £', render: r => r.el, align: 'end' }], rows)] : h('div', { class: 'notice' }, t('dp.noCustomers')),
+      h('h3', {}, t('dp.details')), h('div', { class: 'grid g2' }, lab('name', t('inv.product'), h('input', { value: pr.name, dir: 'ltr' })), lab('name_ar', t('dp.nameAr'), h('input', { value: v(pr.name_ar), dir: 'rtl' })),
+        lab('pack_desc', t('cat.pack'), h('input', { value: v(pr.pack_desc), dir: 'ltr' })), lab('units_per_carton', t('cat.unitsPerCarton'), h('input', { type: 'number', min: 1, value: v(pr.units_per_carton), dir: 'ltr' })),
+        lab('min_order_qty', t('cat.minOrder'), h('input', { type: 'number', min: 1, value: pr.min_order_qty, dir: 'ltr' }))), h('div', { class: 'muted small' }, t('dp.detailsHelp'))),
+      footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('common.save'), { kind: 'primary', onclick: async () => {
+        const prices = rows.map(r => ({ account_id: r.c.id, unit_price_p: r.el.value.trim() ? poundsToPence(r.el.value) : null }));
+        if (prices.some(x => Number.isNaN(x.unit_price_p))) return toast(t('err.invalid_price'), 'bad');
+        try { await api.put(`/products/${p.id}/customer-prices`, { prices }); await api.patch('/products/' + p.id, Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]))); toast(t('common.saved'), 'ok'); close(); load(); }
+        catch (e) { toast(errMsg(e), 'bad'); }
+      } })] });
   }
 
   async function editProduct(p) {
@@ -101,6 +124,7 @@ export default async function (view, params, ctx) {
       isNew ? field('sku', 'SKU', h('input', { dir: 'ltr', placeholder: 'e.g. SN-021' })) : null,
       isNew ? field('category', t('inv.category'), h('select', {}, cats.map(c => h('option', { value: c.slug }, getLang() === 'ar' ? c.name_ar : c.name_en)))) : null,
       field('name', t('inv.product'), h('input', { value: v(p && p.name), dir: 'ltr' })),
+      field('name_ar', t('dp.nameAr'), h('input', { value: v(p && p.name_ar), dir: 'rtl' })),
       field('pack_desc', t('cat.pack'), h('input', { value: v(p && p.pack_desc), dir: 'ltr' })),
       field('base_price', t('cat.basePrice') + ' (£)', h('input', { value: p ? penceToPounds(p.base_price_p) : '', inputmode: 'decimal', dir: 'ltr' })),
       field('sale_unit', t('cat.saleUnit'), h('select', {}, ['carton', 'sack', 'box'].map(u => h('option', { value: u, selected: (p ? p.sale_unit : 'carton') === u }, t('unit.' + u))))),
@@ -140,7 +164,7 @@ export default async function (view, params, ctx) {
       title: isNew ? t('cat.newProduct') : p.name, body, wide: true,
       footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('common.save'), { kind: 'primary', onclick: async () => {
         try {
-          const data = { name: f.name.value, pack_desc: f.pack_desc.value, base_price_p: poundsToPence(f.base_price.value), sale_unit: f.sale_unit.value,
+          const data = { name: f.name.value, name_ar: f.name_ar.value, units_per_pallet: p && p.units_per_pallet, cost_p: p && p.cost_p, pack_desc: f.pack_desc.value, base_price_p: poundsToPence(f.base_price.value), sale_unit: f.sale_unit.value,
             units_per_carton: f.units_per_carton.value, vat_rate: f.vat_rate.value, min_order_qty: f.min_order_qty.value, notes: f.notes.value, active: f.active.checked ? 1 : 0, image: p && p.image };
           if (!(data.base_price_p >= 0)) throw Object.assign(new Error('x'), { status: 400, code: 'invalid_price' });
           let id = p && p.id;
@@ -157,10 +181,14 @@ export default async function (view, params, ctx) {
 
   function exportMenu() {
     const q = asId ? '&for_account_id=' + asId : '';
+    const cols = h('select', {}, h('option', { value: 3 }, t('cat.grid3')), h('option', { value: 4 }, t('cat.grid4'))), breaks = h('input', { type: 'checkbox', checked: true });
+    const pdf = h('a', { class: 'btn primary', target: '_blank' }, svg('print'), t('cat.exportPdf'));
+    const link = () => { pdf.href = `/api/v1/catalogs/export?format=html&cols=${cols.value}&breaks=${breaks.checked ? 1 : 0}${q}`; };
+    cols.addEventListener('change', link); breaks.addEventListener('change', link); link();
     modal({
       title: t('cat.export'),
       body: h('div', { class: 'stack' }, h('div', { class: 'muted' }, t('cat.exportHelp')),
-        h('a', { class: 'btn primary', target: '_blank', href: '/api/v1/catalogs/export?format=html' + q }, svg('print'), t('cat.exportPdf')),
+        h('label', { class: 'f' }, t('cat.grid'), cols), h('label', { class: 'check' }, breaks, t('cat.breaks')), pdf,
         h('a', { class: 'btn', href: '/api/v1/catalogs/export?format=csv' + q }, svg('download'), t('cat.exportCsv'))),
     });
   }

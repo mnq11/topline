@@ -89,7 +89,7 @@ def dataset(conn, name, since=None, limit=None):
     if name == "sales_lines":
         data = rows(conn.execute(
             """SELECT i.code AS invoice, i.issue_date, i.status, a.code AS customer_code, COALESCE(a.business_name,a.name) AS customer, a.city, p.sku, p.name AS product,
-                      c.name_en AS category, ii.qty, ii.unit_price_p, ii.line_net_p, ii.line_vat_p
+                      c.name_en AS category, ii.qty, ii.unit_price_p, ii.disc_p AS discount_p, ii.line_net_p, ii.line_vat_p
                FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id JOIN accounts a ON a.id=i.customer_account_id
                JOIN products p ON p.id=ii.product_id LEFT JOIN categories c ON c.id=p.category_id
                WHERE i.status<>'void' AND i.status<>'draft' AND i.issue_date>=? ORDER BY i.issue_date, i.id, ii.id LIMIT ?""", (s, n)))
@@ -159,7 +159,16 @@ def _invoice_rows(conn, frm, to):
 
 
 def _lines(conn, iid):
-    return rows(conn.execute("SELECT description, qty, unit_price_p, vat_rate, line_net_p, line_vat_p FROM invoice_items WHERE invoice_id=? ORDER BY id", (iid,)))
+    """Goods lines followed by delivery / other charges (as one-unit lines), so every export adds up to the invoice subtotal."""
+    return rows(conn.execute("SELECT description, qty, unit_price_p, vat_rate, line_net_p, line_vat_p, disc_p FROM invoice_items WHERE invoice_id=? ORDER BY id", (iid,))) + \
+        rows(conn.execute("SELECT description, 1 AS qty, net_p AS unit_price_p, vat_rate, net_p AS line_net_p, vat_p AS line_vat_p, 0 AS disc_p FROM invoice_charges WHERE invoice_id=? ORDER BY id", (iid,)))
+
+
+def _flat(ln):
+    """quantity x unit price must equal the line net in the accounting packages: a discounted line is sent as one unit at its net value."""
+    if not ln["disc_p"]:
+        return ln
+    return dict(ln, description="%s (%d x %.2f less %.2f discount)" % (ln["description"], ln["qty"], ln["unit_price_p"] / 100, ln["disc_p"] / 100), qty=1, unit_price_p=ln["line_net_p"])
 
 
 def _csv(header, data):
@@ -173,7 +182,7 @@ def _csv(header, data):
 def xero_sales_csv(conn, frm=None, to=None, account="200"):
     data = []
     for inv in _invoice_rows(conn, frm, to):
-        for ln in _lines(conn, inv["id"]):
+        for ln in map(_flat, _lines(conn, inv["id"])):
             tax = "20% (VAT on Income)" if ln["vat_rate"] == 20 else ("5% (VAT on Income)" if ln["vat_rate"] == 5 else "No VAT")
             data.append([inv["customer"], inv["email"], inv["code"], inv["issue_date"], inv["due_date"], ln["description"], ln["qty"], "%.2f" % (ln["unit_price_p"] / 100), account, tax])
     return _csv(["*ContactName", "EmailAddress", "*InvoiceNumber", "*InvoiceDate", "*DueDate", "Description", "*Quantity", "*UnitAmount", "*AccountCode", "*TaxType"], data)
@@ -191,7 +200,7 @@ def xero_bills_csv(conn, frm=None, to=None, account="300"):
 def quickbooks_sales_csv(conn, frm=None, to=None):
     data = []
     for inv in _invoice_rows(conn, frm, to):
-        for ln in _lines(conn, inv["id"]):
+        for ln in map(_flat, _lines(conn, inv["id"])):
             data.append([inv["code"], inv["customer"], inv["issue_date"], inv["due_date"], ln["description"], ln["description"], ln["qty"], "%.2f" % (ln["unit_price_p"] / 100),
                          "%.2f" % (ln["line_net_p"] / 100), "20.0% S" if ln["vat_rate"] == 20 else "Zero Rated" if not ln["vat_rate"] else "%d%% S" % ln["vat_rate"], "%.2f" % (ln["line_vat_p"] / 100), "GBP"])
     return _csv(["InvoiceNo", "Customer", "InvoiceDate", "DueDate", "Item(Product/Service)", "ItemDescription", "ItemQuantity", "ItemRate", "ItemAmount", "ItemTaxCode", "ItemTaxAmount", "Currency"], data)
@@ -228,8 +237,10 @@ def ubl_invoice(conn, iid):
     x.append('<cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="GBP">%s</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="GBP">%s</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="GBP">%s</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="GBP">%s</cbc:PayableAmount></cac:LegalMonetaryTotal>'
              % (m(inv["subtotal_p"]), m(inv["subtotal_p"]), m(inv["total_p"]), m(inv["total_p"])))
     for n, ln in enumerate(lines, 1):
-        x.append('<cac:InvoiceLine><cbc:ID>%d</cbc:ID><cbc:InvoicedQuantity unitCode="C62">%d</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="GBP">%s</cbc:LineExtensionAmount><cac:Item><cbc:Name>%s</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>%s</cbc:ID><cbc:Percent>%d</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="GBP">%s</cbc:PriceAmount></cac:Price></cac:InvoiceLine>'
-                 % (n, ln["qty"], m(ln["line_net_p"]), esc(ln["description"]), "S" if ln["vat_rate"] else "Z", ln["vat_rate"], m(ln["unit_price_p"])))
+        x.append('<cac:InvoiceLine><cbc:ID>%d</cbc:ID><cbc:InvoicedQuantity unitCode="C62">%d</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="GBP">%s</cbc:LineExtensionAmount>%s<cac:Item><cbc:Name>%s</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>%s</cbc:ID><cbc:Percent>%d</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="GBP">%s</cbc:PriceAmount></cac:Price></cac:InvoiceLine>'
+                 % (n, ln["qty"], m(ln["line_net_p"]),
+                    '<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:AllowanceChargeReason>Discount</cbc:AllowanceChargeReason><cbc:Amount currencyID="GBP">%s</cbc:Amount></cac:AllowanceCharge>' % m(ln["disc_p"]) if ln["disc_p"] else "",
+                    esc(ln["description"]), "S" if ln["vat_rate"] else "Z", ln["vat_rate"], m(ln["unit_price_p"])))
     x.append("</Invoice>")
     return "".join(x), inv["code"]
 

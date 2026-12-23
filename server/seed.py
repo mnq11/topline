@@ -196,11 +196,13 @@ def seed_demo(conn):
         billing.record_payment(conn, adm, inv["invoice_id"], 5000, "bank_transfer", "BACS demo")
         drv = conn.execute("SELECT id FROM accounts WHERE email='drv1@topline.test'").fetchone()[0]
         deliveries.create(conn, adm, {"invoice_id": inv["invoice_id"], "driver_id": drv, "vehicle_id": 1, "scheduled_date": db.today(), "window_from": "09:00", "window_to": "12:00"})
-        orders.create_reservation(conn, dist1, c2, [{"product_id": stocked[3], "qty": 5}])
+        orders.create_reservation(conn, dist1, c2, [{"product_id": stocked[3], "qty": 5, "disc_kind": "pct", "disc_value": 500}],
+                                  charges=[{"kind": "shipping", "description": "Delivery to Coventry", "amount_p": 1500, "vat_rate": 20}])
         if low:
             orders.create_reservation(conn, adm, c4, [{"product_id": low[0]["id"], "qty": low[0]["on_hand"] + 15}],
                                       "Will partly back-order")
     seed_purchasing(conn)
+    seed_container(conn, adm)
     for nm, biz, src, st, val, nxt in (("Hamza Noor", "Al-Noor Grocers", "walk_in", "new", 180000, 2), ("Yusuf Rahman", "Spice Route Cafe", "referral", "contacted", 90000, -3),
                                        ("Mariam Aziz", "Aziz Mini Market", "whatsapp", "qualified", 250000, 5)):
         cur = conn.execute("INSERT INTO leads(name,business_name,city,source,status,owner_id,est_monthly_p,next_action_date,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -215,8 +217,8 @@ def seed_demo(conn):
                                                                                       "text": {"body": "Hi, please send:\nEN-001 x 4\n2 cartons EN-003\nand something for the shop"}}]}}]}]})
 
 
-WIPE_ORDER = ["wa_messages", "cash_plan_items", "ticket_messages", "tickets", "crm_activities", "leads", "pos_sales", "pos_shifts", "payroll_records", "attendance", "leave_requests", "employees", "production_orders", "bom_items", "boms", "recalls", "non_conformances", "temp_logs", "storage_zones", "stocktake_lines", "stocktakes", "wh_exceptions", "pick_list_items", "pick_lists", "fleet_alert_log", "work_orders", "asset_schedules", "assets", "vehicle_checks", "vehicle_services", "fuel_logs", "outbox", "password_resets", "delivery_events", "deliveries", "vehicles", "bank_lines", "journal_lines", "journal_entries", "supplier_payments", "supplier_bills", "purchase_order_items", "purchase_orders", "suppliers", "stock_transfer_items", "stock_transfers", "warehouse_stock", "event_log", "notifications", "payments", "credit_note_items", "credit_notes", "invoice_item_batches",
-              "invoice_items", "invoices", "container_items", "container_costs", "containers", "stock_batches", "backorders", "reservation_items",
+WIPE_ORDER = ["wa_messages", "cash_plan_items", "ticket_messages", "tickets", "crm_activities", "leads", "pos_sales", "pos_shifts", "payroll_records", "attendance", "leave_requests", "employees", "production_orders", "bom_items", "boms", "recalls", "non_conformances", "temp_logs", "storage_zones", "stocktake_lines", "stocktakes", "wh_exceptions", "pick_list_items", "pick_lists", "fleet_alert_log", "work_orders", "asset_schedules", "assets", "vehicle_checks", "vehicle_services", "fuel_logs", "outbox", "password_resets", "delivery_events", "deliveries", "vehicles", "bank_lines", "journal_lines", "journal_entries", "supplier_payments", "supplier_bills", "purchase_order_items", "purchase_orders", "suppliers", "stock_transfer_items", "stock_transfers", "warehouse_stock", "event_log", "notifications", "payments", "credit_note_charges", "credit_note_items", "credit_notes", "invoice_charges", "invoice_item_batches",
+              "invoice_items", "invoices", "expense_files", "container_costs", "expenses", "expense_exports", "container_fx", "fx_cache", "container_items", "containers", "stock_batches", "backorders", "reservation_charges", "reservation_items",
               "reservations", "stock_receipt_items", "stock_receipts", "stock_movements", "inventory_balances",
               "product_visibility_rules", "price_rules", "products", "categories", "sessions", "accounts"]
 
@@ -245,6 +247,22 @@ if __name__ == "__main__":
     if "--reset" in sys.argv:
         wipe(c)
     print("products seeded:", run(c, demo="--no-demo" not in sys.argv))
+
+
+def seed_container(conn, adm):
+    """A container bought in US dollars with one approved cost from the Expenses section, plus a receipt waiting for approval."""
+    import containers
+    import expenses
+    acc = conn.execute("SELECT * FROM accounts WHERE email='acc1@topline.test'").fetchone()
+    prods = db.rows(conn.execute("SELECT id, base_price_p FROM products WHERE active=1 AND base_price_p>0 ORDER BY id LIMIT 4"))
+    c = containers.save(conn, adm, {"supplier": "Hodeidah Foods Export", "reference": "MSKU-DEMO-01", "arrival_date": db.date_plus(14), "goods_currency": "USD", "note": "Demo container - example rate",
+                                    "fx": {"USD": {"rate": "0.75", "source": "manual"}},
+                                    "items": [{"product_id": p["id"], "qty": q, "unit_cost_orig_m": int(p["base_price_p"] * 0.6 / 0.75) * 10} for p, q in zip(prods, (240, 180, 120, 60))],
+                                    "costs": [{"kind": "freight", "currency": "USD", "amount_orig_m": 1850000, "note": "Sea freight"}, {"kind": "duty", "amount_p": 32000}]})
+    e = expenses.save(conn, acc, {"vendor": "Midlands Customs Brokers", "invoice_no": "MCB-1042", "expense_date": db.today(), "category": "clearance", "total_c": 28800, "vat_c": 4800,
+                                  "pay_method": "bank_transfer", "container_id": c["id"], "note": "Demo expense"})
+    expenses.approve(conn, adm, e["id"])
+    expenses.save(conn, acc, {"vendor": "Albion Road Service Station", "invoice_no": "R-55817", "expense_date": db.today(), "category": "fuel", "total_c": 6420, "vat_c": 1070, "pay_method": "card", "note": "Van 1 - demo"})
 
 
 def seed_purchasing(conn):

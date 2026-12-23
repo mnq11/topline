@@ -46,11 +46,11 @@ async def run():
                 pg.on('response',lambda r:errs.append((role,vname,cur['page'],'HTTP',r.status,r.url[:100])) if r.status>=500 and 'google' not in r.url else None)
                 pg.on('requestfailed',lambda r:errs.append((role,vname,cur['page'],'reqfailed',r.url[:100])) if 'google' not in r.url else None)
                 await pg.add_init_script("localStorage.setItem('topline.lang','%s')"%LANG)
-                await pg.goto(B+'/'); await pg.fill('input[type=email]',em); await pg.fill('input[type=password]',pw); await pg.click('button[type=submit]'); await pg.wait_for_selector('#nav'); await pg.wait_for_timeout(500)
+                await pg.goto(B+'/app'); await pg.fill('input[type=email]',em); await pg.fill('input[type=password]',pw); await pg.click('button[type=submit]'); await pg.wait_for_selector('#nav',state='attached'); await pg.wait_for_timeout(500)
                 hrefs=await pg.evaluate("[...document.querySelectorAll('#nav a')].map(a=>a.getAttribute('href'))")
                 for hr in hrefs:
                     cur['page']=hr; t=time.time()
-                    await pg.goto(B+'/'+hr); 
+                    await pg.goto(B+'/app'+hr); 
                     try: await pg.wait_for_selector('#view',timeout=5000)
                     except Exception: pass
                     await pg.wait_for_timeout(450); dt=time.time()-t

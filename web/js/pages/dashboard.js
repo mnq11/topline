@@ -81,6 +81,7 @@ export default async function (view, p, ctx) {
     tiles.push(tile(t('dash.billsOverdue'), money(d.payables.overdue_p), { href: '#/purchasing/bills', tone: d.payables.overdue_p ? 'bad' : 'ok', sub: t('dash.dueWeek', { amount: money(d.payables.due_week_p) }) }));
   }
   if (role === 'accountant') tiles.push(tile(t('dash.unconfirmed'), d.unconfirmed_prices, { tone: d.unconfirmed_prices ? 'warn' : '', sub: t('dash.unconfirmedHint') }));
+  if (d.expenses_pending) tiles.push(tile(t('ex.waiting'), d.expenses_pending, { href: '#/expenses?status=pending', tone: 'warn' }));
   if (stockRole) {
     if (role === 'admin') tiles.push(tile(t('dash.pending'), d.pending_approvals, { href: '#/accounts?tab=pending', tone: d.pending_approvals ? 'warn' : '' }));
     if (d.batches_expiring != null) {

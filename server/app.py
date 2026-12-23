@@ -30,8 +30,10 @@ import containers  # noqa: E402
 import cron  # noqa: E402
 import db  # noqa: E402
 import deliveries  # noqa: E402
+import expenses  # noqa: E402
 import exports  # noqa: E402
 import fleet  # noqa: E402
+import fx  # noqa: E402
 import inventory  # noqa: E402
 import maintenance  # noqa: E402
 import orders  # noqa: E402
@@ -66,7 +68,7 @@ DEMO_ACCOUNTS = {"admin": "admin@topline.test", "distributor": "dist1@topline.te
                  "warehouse": "wh1@topline.test", "accountant": "acc1@topline.test", "driver": "drv1@topline.test"}
 TRUST_PROXY = os.environ.get("TOPLINE_TRUST_PROXY") == "1"      # only behind a reverse proxy that sets X-Forwarded-*
 RATE_PER_MIN = int(os.environ.get("TOPLINE_RATE_PER_MIN", "600"))
-CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; "
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'")
 _HITS = {}                                                          # ip -> [timestamps] (per-process, enough for one node)
 START_TIME = time.time()
@@ -264,6 +266,49 @@ def r_settings(c):
     return _settings(c.conn)
 
 
+INVOICE_SETTINGS = {"inv_show_bank": 1, "inv_bank_name": 80, "inv_account_name": 80, "inv_sort_code": 8, "inv_account_no": 8, "inv_iban": 42, "inv_swift": 11,
+                    "inv_terms": 1500, "inv_footer": 300}
+
+
+def _invoice_setting(k, v):
+    """Checked, tidy value for one invoice setting: a mistyped account number on every invoice is an expensive mistake."""
+    if k == "inv_show_bank":
+        return "0" if v in (False, None, 0, "0", "") else "1"
+    v = str(v if v is not None else "").strip()[:INVOICE_SETTINGS[k]] if k not in ("inv_sort_code", "inv_account_no", "inv_iban", "inv_swift") else re.sub(r"[\s-]", "", str(v or "")).upper()
+    if not v:
+        return ""
+    if k == "inv_sort_code":
+        if not re.fullmatch(r"\d{6}", v):
+            raise ApiError(400, "invalid_sort_code", "A UK sort code has 6 digits")
+        return "-".join((v[:2], v[2:4], v[4:]))
+    if k == "inv_account_no" and not re.fullmatch(r"\d{8}", v):
+        raise ApiError(400, "invalid_account_no", "A UK account number has 8 digits")
+    if k == "inv_iban":
+        if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", v) or int("".join(str(int(ch, 36)) for ch in v[4:] + v[:4])) % 97 != 1:
+            raise ApiError(400, "invalid_iban", "The IBAN is not valid")
+        return " ".join(v[i:i + 4] for i in range(0, len(v), 4))
+    if k == "inv_swift" and not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?", v):
+        raise ApiError(400, "invalid_swift", "A SWIFT / BIC code has 8 or 11 characters")
+    return v
+
+
+@route("GET", "/admin/invoice-settings", roles=["admin"])
+def r_invoice_settings(c):
+    s = db.get_settings(c.conn)
+    return {k: s.get(k, "") for k in INVOICE_SETTINGS}
+
+
+@route("PUT", "/admin/invoice-settings", roles=["admin"])
+def r_put_invoice_settings(c):
+    vals = {k: _invoice_setting(k, v) for k, v in c.body.items() if k in INVOICE_SETTINGS}
+    with tx(c.conn):
+        before = db.get_settings(c.conn)
+        for k, v in vals.items():
+            c.conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+        db.log_event(c.conn, c.account["id"], "settings.invoice", changed=[k for k, v in vals.items() if before.get(k, "") != v])
+    return r_invoice_settings(c)
+
+
 @route("PUT", "/admin/settings", roles=["admin"])
 def r_put_settings(c):
     allowed = {"reservation_hold_days": (1, 60), "expiry_warning_hours": (1, 240), "invoice_terms_days": (0, 365),
@@ -321,7 +366,23 @@ def r_catalog_export(c):
     if fmt == "csv":
         return Raw(exports.catalog_csv(products), "text/csv; charset=utf-8", 200,
                    {"Content-Disposition": "attachment; filename=topline-catalogue.csv"})
-    return Raw(exports.catalog_html(products, catalog.categories(c.conn), db.get_settings(c.conn), accounts.public(target)))
+    return Raw(exports.catalog_html(products, catalog.categories(c.conn), db.get_settings(c.conn), accounts.public(target),
+                                    4 if c.q("cols") == "4" else 3, c.q("breaks", "1") != "0"))
+
+
+@route("PATCH", "/products/<id>", roles=["admin", "distributor"])
+def r_describe_product(c):
+    return catalog.edit_description(c.conn, c.account, c.int_param("id"), c.body)
+
+
+@route("GET", "/products/<id>/customer-prices", roles=["admin", "distributor"])
+def r_customer_prices(c):
+    return catalog.customer_prices(c.conn, c.account, c.int_param("id"))
+
+
+@route("PUT", "/products/<id>/customer-prices", roles=["admin", "distributor"])
+def r_put_customer_prices(c):
+    return catalog.set_customer_prices(c.conn, c.account, c.int_param("id"), c.body.get("prices"))
 
 
 @route("GET", "/admin/products", roles=["admin"])
@@ -1678,6 +1739,86 @@ def r_container_receive(c):
     return containers.receive(c.conn, c.account, c.int_param("id"))
 
 
+@route("POST", "/admin/containers/<id>/apply-prices", roles=["admin"])
+def r_container_prices(c):
+    return containers.apply_prices(c.conn, c.account, c.int_param("id"))
+
+
+@route("GET", "/admin/containers/<id>/sheet", roles=["admin"])
+def r_container_sheet(c):
+    code, data = containers.sheet(c.conn, c.int_param("id"))
+    return Raw(data, XLSX, 200, {"Content-Disposition": "attachment; filename=%s.xlsx" % code})
+
+
+@route("GET", "/fx/rates", roles=perms.FINANCE)
+def r_fx(c):
+    return dict(fx.rates(c.conn), currencies=list(fx.CURRENCIES))
+
+
+# ============================ expenses (photographed receipts) ============================
+@route("GET", "/expenses", roles=perms.FINANCE)
+def r_expenses(c):
+    return expenses.listing(c.conn, c.q("status"), c.q("q"), c.q("container_id"))
+
+
+@route("GET", "/expenses/meta", roles=perms.FINANCE)
+def r_expense_meta(c):
+    return expenses.meta(c.conn)
+
+
+@route("POST", "/expenses/parse", roles=perms.FINANCE)
+def r_expense_parse(c):
+    return expenses.parse_text(c.body.get("text"))
+
+
+@route("POST", "/expenses", roles=perms.FINANCE)
+def r_expense_new(c):
+    return expenses.save(c.conn, c.account, c.body), 201
+
+
+@route("POST", "/expenses/export", roles=perms.FINANCE)
+def r_expense_export(c):
+    return expenses.export_create(c.conn, c.account), 201
+
+
+@route("GET", "/expenses/export/<id>", roles=perms.FINANCE)
+def r_expense_export_file(c):
+    xlsx = c.q("format") == "xlsx"
+    code, data = expenses.export_file(c.conn, c.int_param("id"), "xlsx" if xlsx else "csv")
+    return Raw(data, XLSX if xlsx else "text/csv; charset=utf-8", 200, {"Content-Disposition": "attachment; filename=expenses-%s.%s" % (code, "xlsx" if xlsx else "csv")})
+
+
+@route("GET", "/expenses/<id>", roles=perms.FINANCE)
+def r_expense(c):
+    return expenses.get(c.conn, c.int_param("id"))
+
+
+@route("PUT", "/expenses/<id>", roles=perms.FINANCE)
+def r_expense_save(c):
+    return expenses.save(c.conn, c.account, c.body, c.int_param("id"))
+
+
+@route("GET", "/expenses/<id>/file", roles=perms.FINANCE)
+def r_expense_file(c):
+    mime, data = expenses.file_of(c.conn, c.int_param("id"))
+    return Raw(data, mime, 200, {"Content-Disposition": "inline"})
+
+
+@route("POST", "/expenses/<id>/approve", roles=["admin"])
+def r_expense_approve(c):
+    return expenses.approve(c.conn, c.account, c.int_param("id"))
+
+
+@route("POST", "/expenses/<id>/reject", roles=["admin"])
+def r_expense_reject(c):
+    return expenses.reject(c.conn, c.account, c.int_param("id"), c.body.get("reason"))
+
+
+@route("POST", "/expenses/<id>/void", roles=["admin"])
+def r_expense_void(c):
+    return expenses.void(c.conn, c.account, c.int_param("id"))
+
+
 @route("GET", "/admin/costing", roles=perms.FINANCE)
 def r_costing(c):
     try:
@@ -1691,7 +1832,7 @@ def r_costing(c):
 @route("POST", "/reservations", roles=["admin", "distributor"])
 def r_create_reservation(c):
     res = orders.create_reservation(c.conn, c.account, c.body.get("customer_id"), c.body.get("items"),
-                                    c.body.get("note"), c.idem, bool(c.body.get("override_credit")))
+                                    c.body.get("note"), c.idem, bool(c.body.get("override_credit")), c.body.get("charges"))
     return (res, 200 if res["replayed"] else 201)
 
 
@@ -1703,6 +1844,11 @@ def r_list_reservations(c):
 @route("GET", "/reservations/<id>")
 def r_get_reservation(c):
     return orders.get_order(c.conn, c.int_param("id"), c.account)
+
+
+@route("PUT", "/reservations/<id>/pricing", roles=["admin", "distributor"])
+def r_order_pricing(c):
+    return orders.update_pricing(c.conn, c.account, c.int_param("id"), c.body.get("items") or [], c.body.get("charges"), bool(c.body.get("override_credit")))
 
 
 @route("POST", "/reservations/<id>/convert-to-invoice", roles=["admin", "distributor"])
@@ -1736,6 +1882,11 @@ def r_invoice(c):
     return billing.get_invoice(c.conn, c.int_param("id"), c.account)
 
 
+@route("PATCH", "/invoices/<id>", roles=perms.FINANCE)
+def r_invoice_edit(c):
+    return billing.update_invoice(c.conn, c.account, c.int_param("id"), c.body)
+
+
 @route("GET", "/invoices/<id>/print")
 def r_invoice_print(c):
     inv = billing.get_invoice(c.conn, c.int_param("id"), c.account)
@@ -1745,7 +1896,7 @@ def r_invoice_print(c):
 @route("POST", "/admin/invoices/<id>/credit-notes", roles=perms.FINANCE)
 def r_credit_note(c):
     return (billing.create_credit_note(c.conn, c.account, c.int_param("id"), c.body.get("items"), c.body.get("reason"),
-                                       bool(c.body.get("restock")), c.body.get("note")), 201)
+                                       bool(c.body.get("restock")), c.body.get("note"), c.body.get("charge_ids")), 201)
 
 
 @route("GET", "/credit-notes")
@@ -1901,7 +2052,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", (extra or {}).get("Cache-Control", "no-store"))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
@@ -1910,7 +2061,8 @@ class Handler(BaseHTTPRequestHandler):
         if PRODUCTION:
             self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         for k, v in (extra or {}).items():
-            self.send_header(k, v)
+            if k != "Cache-Control":
+                self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -1921,6 +2073,9 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, path):
         rel = "landing.html" if path in ("/", "") else path.lstrip("/")      # "/" is the public front page; the system itself lives at /app
         full = os.path.normpath(os.path.join(WEB, rel))
+        if full.startswith(WEB) and rel.startswith("vendor/") and full.endswith(".js") and not os.path.isfile(full) and os.path.isfile(full + ".gz"):
+            with open(full + ".gz", "rb") as f:              # big library files are stored compressed; every browser accepts gzip
+                return self._send(200, f.read(), "text/javascript", {"Content-Encoding": "gzip", "Cache-Control": "public, max-age=31536000, immutable"})
         if not full.startswith(WEB) or not os.path.isfile(full):
             if "." in os.path.basename(rel):
                 return self._json(404, {"error": {"code": "not_found", "message": "Not found"}})
@@ -1928,7 +2083,8 @@ class Handler(BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             data = f.read()
         ctype = "application/manifest+json" if full.endswith(".webmanifest") else (mimetypes.guess_type(full)[0] or "application/octet-stream")
-        self._send(200, data, ctype)
+        # versioned third-party files (receipt reader) never change under the same path, so the browser may keep them
+        self._send(200, data, ctype, {"Cache-Control": "public, max-age=31536000, immutable"} if rel.startswith("vendor/") else None)
 
     def _ip(self):
         if TRUST_PROXY:

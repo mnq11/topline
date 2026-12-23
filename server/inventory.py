@@ -3,6 +3,7 @@ import events
 import accounting  # noqa: F401  (registers the ledger handlers)
 import datetime as dt
 
+import linecalc
 import warehouses as wh
 from db import (ApiError, whole, admin_ids, get_setting, log_event, notify_many, now_iso, one, plus, rows,
                 set_code, today, tx)
@@ -76,6 +77,9 @@ def allocate_backorders(conn, product_id):
         if take <= 0:
             continue
         expires = plus(days=hold)
+        done_qty, disc = bo["qty_allocated"], bo["disc_value"]
+        if bo["disc_kind"] == "amount":                     # split a fixed amount over the partial deliveries without losing a penny
+            disc = linecalc.share(disc, done_qty + take, bo["qty_needed"]) - linecalc.share(disc, done_qty, bo["qty_needed"])
         cur = conn.execute(
             """INSERT INTO reservations(creator_account_id,customer_account_id,status,source,source_backorder_id,
                                         created_at,expires_at)
@@ -84,8 +88,11 @@ def allocate_backorders(conn, product_id):
         rid = cur.lastrowid
         code = set_code(conn, "reservations", rid, "RS")
         conn.execute(
-            """INSERT INTO reservation_items(reservation_id,product_id,qty_requested,qty_reserved,unit_price_p,vat_rate)
-               VALUES(?,?,?,?,?,?)""", (rid, product_id, take, take, bo["unit_price_p"], bo["vat_rate"]))
+            """INSERT INTO reservation_items(reservation_id,product_id,qty_requested,qty_reserved,unit_price_p,vat_rate,disc_kind,disc_value)
+               VALUES(?,?,?,?,?,?,?,?)""", (rid, product_id, take, take, bo["unit_price_p"], bo["vat_rate"], bo["disc_kind"], disc))
+        # the original order never held anything, so its delivery charge travels with the first goods that become available
+        conn.execute("""UPDATE reservation_charges SET reservation_id=? WHERE reservation_id=?
+                        AND (SELECT status FROM reservations WHERE id=?)='backordered'""", (rid, bo["origin_reservation_id"], bo["origin_reservation_id"]))
         conn.execute("UPDATE inventory_balances SET reserved=reserved+?, backordered=backordered-? WHERE product_id=?",
                      (take, take, product_id))
         move(conn, product_id, "reserve", 0, take, "reservation", rid, "back-order %s" % bo["code"])

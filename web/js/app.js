@@ -5,11 +5,11 @@ import { h, svg, clear, toast, modal, btn, spinner, setProductImages } from './u
 
 const S = { user: null, settings: {}, unread: 0, dev: false, demo: false, cart: { customerId: '', items: {} } };
 const NAV = {
-  admin: ['dashboard', 'catalog', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'crm', 'whatsapp', 'support', 'invoices', 'receivables', 'accounting', 'cashflow', 'integrations', 'accounts', 'pricing', 'costing', 'notifications', 'outbox', 'system', 'settings'],
+  admin: ['dashboard', 'catalog', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'crm', 'whatsapp', 'support', 'invoices', 'receivables', 'expenses', 'accounting', 'cashflow', 'integrations', 'accounts', 'pricing', 'costing', 'notifications', 'outbox', 'system', 'settings'],
   distributor: ['dashboard', 'catalog', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'invoices', 'accounts', 'support', 'notifications'],
   customer: ['dashboard', 'catalog', 'orders', 'invoices', 'support', 'notifications'],
   warehouse: ['dashboard', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'notifications'],
-  accountant: ['dashboard', 'orders', 'invoices', 'receivables', 'accounting', 'cashflow', 'integrations', 'purchasing', 'inventory', 'quality', 'production', 'fleet', 'maintenance', 'hr', 'support', 'notifications'],
+  accountant: ['dashboard', 'orders', 'invoices', 'receivables', 'expenses', 'accounting', 'cashflow', 'integrations', 'purchasing', 'inventory', 'quality', 'production', 'fleet', 'maintenance', 'hr', 'support', 'notifications'],
   driver: ['dashboard', 'deliveries', 'fleet', 'hr', 'notifications'],
 };
 const ROUTE_PATH = { neworder: 'new-order' };
@@ -20,6 +20,7 @@ const PAGES = {
   invoices: () => import('./pages/invoices.js'), accounts: () => import('./pages/accounts.js'),
   warehouses: () => import('./pages/warehouses.js'), purchasing: () => import('./pages/purchasing.js'), accounting: () => import('./pages/accounting.js'), receivables: () => import('./pages/receivables.js'), deliveries: () => import('./pages/deliveries.js'), outbox: () => import('./pages/outbox.js'), fleet: () => import('./pages/fleet.js'), maintenance: () => import('./pages/maintenance.js'), warehouseops: () => import('./pages/warehouseops.js'), quality: () => import('./pages/quality.js'), production: () => import('./pages/production.js'), hr: () => import('./pages/hr.js'), pos: () => import('./pages/pos.js'), crm: () => import('./pages/crm.js'), whatsapp: () => import('./pages/whatsapp.js'), cashflow: () => import('./pages/cashflow.js'), integrations: () => import('./pages/integrations.js'), support: () => import('./pages/support.js'), system: () => import('./pages/system.js'), pricing: () => import('./pages/pricing.js'), costing: () => import('./pages/costing.js'),
   notifications: () => import('./pages/notifications.js'), settings: () => import('./pages/settings.js'),
+  expenses: () => import('./pages/expenses.js'),
   login: () => import('./pages/login.js'),
 };
 const root = document.getElementById('app');

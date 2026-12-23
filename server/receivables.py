@@ -34,12 +34,16 @@ def customer_for(conn, actor, cid):
 
 
 def _held_value(conn, cid, exclude_rid=None):
+    from linecalc import discount
     from orders import line_vat, vat_on
     on = vat_on(conn)
     total = 0
-    for r in conn.execute("""SELECT ri.qty_reserved, ri.unit_price_p, ri.vat_rate FROM reservation_items ri JOIN reservations r ON r.id=ri.reservation_id
+    for r in conn.execute("""SELECT c.amount_p, c.vat_rate FROM reservation_charges c JOIN reservations r ON r.id=c.reservation_id
+                             WHERE r.customer_account_id=? AND r.status='active' AND r.id<>?""", (cid, exclude_rid or 0)):
+        total += r["amount_p"] + line_vat(r["amount_p"], r["vat_rate"], on)
+    for r in conn.execute("""SELECT ri.qty_requested, ri.disc_kind, ri.disc_value, ri.qty_reserved, ri.unit_price_p, ri.vat_rate FROM reservation_items ri JOIN reservations r ON r.id=ri.reservation_id
                              WHERE r.customer_account_id=? AND r.status IN ('active','backordered') AND r.id<>? AND ri.qty_reserved>0""", (cid, exclude_rid or 0)):
-        net = r["qty_reserved"] * r["unit_price_p"]
+        net = r["qty_reserved"] * r["unit_price_p"] - discount(r["disc_kind"], r["disc_value"], r["qty_reserved"], r["qty_requested"], r["unit_price_p"])
         total += net + line_vat(net, r["vat_rate"], on)
     return total
 
@@ -138,8 +142,8 @@ def statement_csv(st):
 
 # ------------------------------------------------------------------ sales reports
 GROUPS = {
-    "product": ("p.id", "p.sku || ' · ' || p.name", "LEFT JOIN products p ON p.id=s.pid"),
-    "category": ("c.id", "c.name_en", "LEFT JOIN products p ON p.id=s.pid LEFT JOIN categories c ON c.id=p.category_id"),
+    "product": ("p.id", "COALESCE(p.sku || ' · ' || p.name, 'Shipping & other charges')", "LEFT JOIN products p ON p.id=s.pid"),
+    "category": ("c.id", "COALESCE(c.name_en, 'Shipping & other charges')", "LEFT JOIN products p ON p.id=s.pid LEFT JOIN categories c ON c.id=p.category_id"),
     "customer": ("a.id", "COALESCE(a.business_name,a.name)", "LEFT JOIN accounts a ON a.id=s.cu"),
     "distributor": ("COALESCE(d.id,0)", "COALESCE(d.business_name, d.name, '—')", "LEFT JOIN accounts a ON a.id=s.cu LEFT JOIN accounts d ON d.id=a.created_by_id AND d.role='distributor'"),
     "month": ("substr(s.d,1,7)", "substr(s.d,1,7)", ""),
@@ -158,7 +162,11 @@ def sales(conn, date_from=None, date_to=None, group="product", limit=200):
                    UNION ALL
                    SELECT cn.issue_date, cn.customer_account_id, ci.product_id, -ci.qty, -ci.line_net_p,
                           -(CASE WHEN cn.restocked=1 THEN ci.qty*COALESCE(ci.unit_cost_p,0) ELSE 0 END), 0, 'C'||cn.id
-                   FROM credit_note_items ci JOIN credit_notes cn ON cn.id=ci.credit_note_id) s
+                   FROM credit_note_items ci JOIN credit_notes cn ON cn.id=ci.credit_note_id
+                   UNION ALL
+                   SELECT i.issue_date, i.customer_account_id, NULL, 0, ic.net_p, 0, 0, 'I'||i.id FROM invoice_charges ic JOIN invoices i ON i.id=ic.invoice_id
+                   UNION ALL
+                   SELECT cn.issue_date, cn.customer_account_id, NULL, 0, -cc.net_p, 0, 0, 'C'||cn.id FROM credit_note_charges cc JOIN credit_notes cn ON cn.id=cc.credit_note_id) s
              %s WHERE s.d BETWEEN ? AND ? GROUP BY k ORDER BY %s LIMIT ?""" % (key, label, join, "k DESC" if group == "month" else "net_p DESC")
     data = rows(conn.execute(sql, (a, b, limit)))
     for r in data:

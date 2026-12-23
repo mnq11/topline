@@ -349,11 +349,12 @@ class TestAccounting(Base):
                                                          "items": [{"product_id": self.p["id"], "qty": 20, "unit_cost_p": 1000, "vat_rate": 20}]})
         purchasing.set_po_status(self.conn, self.admin, po["id"], "send")
         it = purchasing.get_po(self.conn, po["id"])["items"][0]
+        grni0 = self.bal("2100")
         purchasing.receive_po(self.conn, self.wk, po["id"], [{"item_id": it["id"], "qty": 20}])
-        self.assertEqual(self.bal("2100"), -20000)
+        self.assertEqual(self.bal("2100") - grni0, -20000)
         vin0, ap_before = self.bal("2210"), -self.bal("2000")
         bill = purchasing.create_bill(self.conn, self.ac, {"po_id": po["id"]})
-        self.assertEqual(self.bal("2100"), 0)
+        self.assertEqual(self.bal("2100"), grni0)
         self.assertEqual(self.bal("2210") - vin0, 4000)
         self.assertEqual(-self.bal("2000") - ap_before, 24000)
         ap0, bank0 = self.bal("2000"), self.bal("1000")
@@ -362,8 +363,9 @@ class TestAccounting(Base):
         self.assertEqual(self.bal("1000") - bank0, -24000)
 
     def test_expense_bill_goes_to_chosen_expense_account(self):
+        vin0 = self.bal("2210")
         purchasing.create_bill(self.conn, self.ac, {"supplier_id": self.sup["id"], "net_p": 10000, "vat_p": 2000, "expense_account": "5400"})
-        self.assertEqual((self.bal("5400"), self.bal("2210"), self.bal("2000")), (10000, 2000, -12000))
+        self.assertEqual((self.bal("5400"), self.bal("2210") - vin0, self.bal("2000")), (10000, 2000, -12000))
         with self.assertRaises(ApiError):
             purchasing.create_bill(self.conn, self.ac, {"supplier_id": self.sup["id"], "net_p": 100, "expense_account": "4000"})
 
