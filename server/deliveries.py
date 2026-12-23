@@ -49,7 +49,7 @@ def get(conn, did, actor):
     d["items"] = rows(conn.execute("SELECT ii.description, ii.qty, ii.product_id, p.sku, p.image FROM invoice_items ii LEFT JOIN products p ON p.id=ii.product_id WHERE ii.invoice_id=? ORDER BY ii.id", (d["invoice_id"],)))
     d["events"] = rows(conn.execute("""SELECT e.*, a.name AS by_name FROM delivery_events e LEFT JOIN accounts a ON a.id=e.by_account_id
                                        WHERE e.delivery_id=? ORDER BY e.id""", (did,)))
-    if actor["role"] in ("customer", "distributor"):
+    if actor["role"] in ("customer", "distributor", "driver"):
         d.pop("total_p", None)
     return d
 
@@ -68,7 +68,7 @@ def listing(conn, actor, date_from=None, date_to=None, status=None, driver_id=No
     if driver_id:
         where.append("d.driver_id=?"); params.append(int(driver_id))
     out = rows(conn.execute(SELECT + " WHERE " + " AND ".join(where) + " ORDER BY d.scheduled_date DESC, d.driver_id, d.seq, d.id LIMIT ?", params + [limit]))
-    if actor["role"] in ("customer", "distributor"):
+    if actor["role"] in ("customer", "distributor", "driver"):
         for d in out:
             d.pop("total_p", None)
     return out
@@ -235,7 +235,11 @@ def summary(conn, actor):
 
 def for_invoice(conn, actor, iid):
     acc, args = _access(actor)
-    return rows(conn.execute(SELECT + " WHERE d.invoice_id=? AND " + acc + " ORDER BY d.id DESC", [iid] + args))
+    out = rows(conn.execute(SELECT + " WHERE d.invoice_id=? AND " + acc + " ORDER BY d.id DESC", [iid] + args))
+    if actor["role"] not in STAFF_ALL:
+        for d in out:
+            d.pop("total_p", None)
+    return out
 
 
 def drivers(conn):

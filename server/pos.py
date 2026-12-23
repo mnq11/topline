@@ -113,12 +113,19 @@ def search(conn, q):
 
 def quote(conn, items, customer_id=None):
     """Same price and VAT rules as the sale itself, so the till shows the real total before taking payment."""
-    cust = conn.execute("SELECT * FROM accounts WHERE id=?", (customer_id or walkin_id(conn),)).fetchone()
+    try:
+        customer_id = int(customer_id) if customer_id else walkin_id(conn)
+        items = [(int(it["product_id"]), it.get("qty")) for it in items]
+    except (TypeError, ValueError, KeyError):
+        raise ApiError(400, "invalid_item", "Each line needs product_id and qty")
+    cust = conn.execute("SELECT * FROM accounts WHERE id=?", (customer_id,)).fetchone()
+    if not cust:
+        raise ApiError(404, "customer_not_found", "Customer not found")
     rules = active_rules(conn, cust)
     enabled = orders.vat_on(conn)
     lines, net_t, vat_t = [], 0, 0
-    for it in items:
-        pid, qty = int(it["product_id"]), _int(it.get("qty"), "Quantity", 1, 100000)
+    for pid, qty in items:
+        qty = _int(qty, "Quantity", 1, 100000)
         p = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
         if not p:
             raise ApiError(404, "product_not_found", "Product not found")

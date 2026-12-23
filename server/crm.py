@@ -85,7 +85,7 @@ def lead_save(conn, actor, d, lid=None):
 
 def activity_add(conn, actor, d):
     lead, cust = d.get("lead_id") or None, d.get("customer_id") or None
-    if not lead and not cust:
+    if not lead and not cust or isinstance(lead, (list, dict)) or isinstance(cust, (list, dict)):
         raise ApiError(400, "invalid_target", "Pick a lead or a customer")
     if lead and not conn.execute("SELECT 1 FROM leads WHERE id=?", (lead,)).fetchone():
         raise ApiError(404, "lead_not_found", "Lead not found")

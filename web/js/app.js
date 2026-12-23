@@ -58,7 +58,7 @@ async function boot() {
 function adopt(me) {
   S.user = me.account; S.cart = openCart(me.account); S.settings = me.settings || S.settings; S.unread = me.unread || 0; S.dev = !!me.dev;
   startPolling();
-  api.get('/products').then(setProductImages).catch(() => {});
+  if (S.user.role !== 'driver') api.get('/products').then(setProductImages).catch(() => {});      // the driver has no catalogue
 }
 
 function applyLang() {

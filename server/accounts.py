@@ -146,7 +146,7 @@ def set_status(conn, actor, aid, status):
     return public(conn.execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone())
 
 
-def reset_password(conn, actor, aid):
+def admin_reset_password(conn, actor, aid):
     acc = conn.execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()
     if not acc:
         raise ApiError(404, "account_not_found", "Account not found")
@@ -164,6 +164,8 @@ def update_account(conn, actor, aid, data):
     vals = {k: (data.get(k) or None) for k in fields if k in data}
     if "name" in vals and not vals["name"]:
         raise ApiError(400, "name_required", "Name is required")
+    if any(v is not None and not isinstance(v, (str, int, float)) for v in vals.values()):
+        raise ApiError(400, "invalid_text", "Write plain text")
     if actor["role"] == "admin":                       # credit control and terms are the administrator's call
         if "credit_limit_p" in data:
             v = data["credit_limit_p"]

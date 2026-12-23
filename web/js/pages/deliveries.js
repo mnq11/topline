@@ -54,8 +54,8 @@ export default async function (view, params, ctx) {
     const open = ['planned', 'out'].includes(d.status);
     return h('div', { class: 'card stack' },
       h('div', { class: 'row between' }, h('b', { style: { fontSize: '17px' } }, `${d.seq}. ${d.customer_name}`), pillOf(d.status)), h('div', {}, pstack(d.thumb_skus)),
-      h('a', { href: mapLink(d.ship_to), target: '_blank', rel: 'noopener' }, '📍 ' + d.ship_to),
-      d.contact_phone ? h('a', { href: 'tel:' + d.contact_phone.replace(/\s+/g, ''), dir: 'ltr' }, '📞 ' + d.contact_phone) : null,
+      h('a', { class: 'taplink', href: mapLink(d.ship_to), target: '_blank', rel: 'noopener' }, '📍 ' + d.ship_to),
+      d.contact_phone ? h('a', { class: 'taplink', href: 'tel:' + d.contact_phone.replace(/\s+/g, ''), dir: 'ltr' }, '📞 ' + d.contact_phone) : null,
       h('div', { class: 'muted' }, `${t('dl.window')}: ${timeLabel(d)} · ${d.invoice_code}`), d.note ? h('div', { class: 'notice' }, d.note) : null,
       h('div', { class: 'row' }, btn(t('dl.details'), { small: true, onclick: () => showDetail(d.id) }),
         open && d.status === 'planned' ? btn(t('dl.start'), { kind: 'primary', onclick: async () => { if (await act(() => api.post(`/deliveries/${d.id}/start`, {}))) draw(); } }) : null,

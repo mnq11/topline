@@ -159,3 +159,7 @@ A 3D turntable was tried and dropped: a single front photo cannot give a true ba
 - **Refunds** — `POST /invoices/<id>/refunds` hands back what a customer is owed after a return on a paid invoice, or puts it on another open invoice of the same customer. Refunds are payment rows below zero; method `credit` is a move between two invoices and posts nothing.
 - **Stock outside batches** keeps its own cost (`inventory_balances.loose_cost_p`), so a changing average cost no longer separates the stock account from the stock. Typing a new cost revalues that stock in the ledger.
 - **`tests/test_phase7.py`** trades at random (orders, invoices, payments, returns, refunds, purchases, containers, expenses, payouts, counts) and then requires ledger, statements, ageing, VAT, stock and distributor profit to agree to the penny.
+
+## Roles and operations test
+
+`tests/test_all_roles.py` starts the real server and checks, over HTTP: every route for every role and signed out; malformed input; that customers and distributors reach only their own records and never see cost or profit figures; one trading story in which every write operation is done by the role that owns it, after which the books must agree; and simultaneous orders, invoicing, payments and browsing.

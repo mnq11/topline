@@ -33,7 +33,7 @@ async def mk(br,w=1280,h=900,lang='en'):
     await pg.add_init_script("if(!localStorage.getItem('topline.lang'))localStorage.setItem('topline.lang','%s')"%lang)
     return ctx,pg
 async def login(pg,em,pw):
-    await pg.goto(B+'/app'); await pg.fill('input[type=email]',em); await pg.fill('input[type=password]',pw); await pg.click('button[type=submit]'); await pg.wait_for_selector('#nav'); await pg.wait_for_timeout(500)
+    await pg.goto(B+'/app'); await pg.fill('input[type=email]',em); await pg.fill('input[type=password]',pw); await pg.click('button[type=submit]'); await pg.wait_for_selector('#nav',state='attached'); await pg.wait_for_timeout(500)
 async def main():
     async with async_playwright() as p:
         br=await p.chromium.launch(executable_path=CHROME if os.path.exists(CHROME) else None,args=['--no-sandbox'])
@@ -196,7 +196,7 @@ async def main():
             r=await pg.goto(B+url)
             if r.status!=200: print('skip',name,r.status); continue
             await pg.wait_for_timeout(500)
-            logo=await pg.evaluate("(()=>{const i=document.querySelector('img.logo');return i?i.naturalWidth:-1})()")
+            logo=await pg.evaluate("(()=>{const i=document.querySelector('img.logo, img[alt=Topline]');return i?i.naturalWidth:-1})()")
             rec('print',f'{name}: logo loads',logo>0,logo)
             rec('print',f'{name}: no horizontal overflow on screen',not await pg.evaluate("document.documentElement.scrollWidth>document.documentElement.clientWidth+2"))
             await pg.emulate_media(media='print'); 

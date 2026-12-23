@@ -773,7 +773,7 @@ def r_acc_bank_auto(c):
 
 @route("POST", "/accounting/bank/<id>/match", roles=perms.FINANCE)
 def r_acc_bank_match(c):
-    return accounting.match_line(c.conn, c.account, c.int_param("id"), c.body.get("type"), int(c.body.get("id") or 0))
+    return accounting.match_line(c.conn, c.account, c.int_param("id"), c.body.get("type"), _need_int(c.body.get("id") or 0))
 
 
 @route("POST", "/accounting/bank/<id>/unmatch", roles=perms.FINANCE)
@@ -1641,7 +1641,7 @@ def r_wa_agent(c):
         for k, key in (("on", "wa_agent_on"), ("prices", "wa_agent_prices")):
             if k in c.body:
                 c.conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, "1" if c.body[k] else "0"))
-        log_event(c.conn, c.account["id"], "wa.agent", "settings", None, **{k: bool(c.body[k]) for k in ("on", "prices") if k in c.body})
+        db.log_event(c.conn, c.account["id"], "wa.agent", "settings", None, **{k: bool(c.body[k]) for k in ("on", "prices") if k in c.body})
     return whatsapp_in.summary(c.conn)
 
 
@@ -1651,7 +1651,7 @@ def r_wa_try(c):
     text = str(c.body.get("text") or "").strip()[:1000]
     if not text:
         raise ApiError(400, "empty_message", "Write a question first")
-    return wa_agent.answer(c.conn, text, c.body.get("customer_id"), whatsapp_in.parse_text(c.conn, text), _base(c))
+    return wa_agent.answer(c.conn, text, _need_int(c.body["customer_id"]) if c.body.get("customer_id") else None, whatsapp_in.parse_text(c.conn, text), _base(c))
 
 
 # ---------------------------------------------------------------- offers
@@ -2190,7 +2190,7 @@ def r_status(c):
 
 @route("POST", "/admin/accounts/<id>/reset-password", roles=["admin"])
 def r_reset_pw(c):
-    return accounts.reset_password(c.conn, c.account, c.int_param("id"))
+    return accounts.admin_reset_password(c.conn, c.account, c.int_param("id"))
 
 
 @route("GET", "/accounts/<id>/hidden-products", roles=["admin", "distributor"])
@@ -2260,7 +2260,7 @@ def r_dev_cron(c):
 @route("POST", "/dev/age-reservation", roles=["admin"])
 def r_dev_age(c):
     _dev_only(c)
-    rid, hours = int(c.body.get("id")), float(c.body.get("hours") or 24)
+    rid, hours = _need_int(c.body.get("id")), _need_int(c.body.get("hours") or 24)
     with tx(c.conn):
         c.conn.execute(
             "UPDATE reservations SET expires_at=strftime('%Y-%m-%dT%H:%M:%SZ', datetime(expires_at, ?)) "
@@ -2271,7 +2271,7 @@ def r_dev_age(c):
 @route("POST", "/dev/age-invoice", roles=["admin"])
 def r_dev_age_inv(c):
     _dev_only(c)
-    iid, days = int(c.body.get("id")), int(c.body.get("days") or 30)
+    iid, days = _need_int(c.body.get("id")), _need_int(c.body.get("days") or 30)
     with tx(c.conn):
         c.conn.execute("UPDATE invoices SET due_date=date(due_date, ?) WHERE id=?", ("-%d days" % days, iid))
     return billing.get_invoice(c.conn, iid)
@@ -2448,6 +2448,7 @@ class Handler(BaseHTTPRequestHandler):
 class _Server(ThreadingHTTPServer):
     # On Windows SO_REUSEADDR lets a second process share a busy port, so keep it off there.
     allow_reuse_address = os.name != "nt"
+    request_queue_size = 128                      # the default of 5 turns people away when many connect in the same moment
 
     def handle_error(self, request, client_address):
         """A browser that navigates away or goes offline mid-download is normal; do not print a traceback for it."""
