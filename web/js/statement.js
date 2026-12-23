@@ -31,6 +31,7 @@ const customerBody = s => [
           { label: t('stmt.balance'), render: l => money(l.balance_p), align: 'end', cls: 'num' }], s.lines) : empty('🧾', t('stmt.none')),
         h('div', { class: 'grid g3' }, tile(t('stmt.t_invoices'), money(s.totals.invoices_p)), tile(t('stmt.t_payments'), money(s.totals.payments_p)), tile(t('stmt.overdue'), money(s.overdue_p), s.overdue_p ? 'bad' : '')),
         h('div', { class: 'row between' }, h('b', {}, t('stmt.closing')), h('b', { class: 'num', style: { fontSize: '18px' } }, money(s.closing_p))),
+        s.credit_p ? h('div', { class: 'notice warn' }, t('cn.refundDue'), ': ', h('b', {}, money(s.credit_p))) : null,
         h('div', { class: 'grid g3' }, ...AGE.map(k => h('div', { class: 'tile' + (k !== 'current' && s.ageing[k] ? ' warn' : '') }, h('div', { class: 'k' }, t('stmt.age_' + k)), h('div', { class: 'v num' }, money(s.ageing[k])))))];
 
 function dialog(title, url, body) {

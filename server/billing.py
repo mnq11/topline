@@ -153,6 +153,46 @@ def record_payment(conn, actor, iid, amount_p, method="bank_transfer", reference
     return {"invoice": get_invoice(conn, iid), "replayed": False}
 
 
+REFUND_METHODS = ("bank_transfer", "cash", "card", "cheque", "other")
+
+
+def refund(conn, actor, iid, amount_p, method="bank_transfer", reference=None, to_invoice=None, idem=None):
+    """Money the customer is owed after a return on a paid invoice: hand it back, or put it on another open invoice of the same customer."""
+    try:
+        amount_p = whole(amount_p)
+        to_invoice = whole(to_invoice) if to_invoice else None
+    except (TypeError, ValueError):
+        raise ApiError(400, "invalid_amount", "Amount must be a number of pence")
+    if amount_p <= 0:
+        raise ApiError(400, "invalid_amount", "Amount must be positive")
+    if not to_invoice and method not in REFUND_METHODS:
+        raise ApiError(400, "invalid_method", "Unknown payment method")
+    key = "%s:refund:%s" % (actor["id"], idem) if idem else None
+    with tx(conn):
+        if key and conn.execute("SELECT 1 FROM payments WHERE idempotency_key=?", (key,)).fetchone():
+            return {"invoice": get_invoice(conn, iid), "replayed": True}
+        inv = get_invoice(conn, iid)
+        if amount_p > inv["refund_due_p"]:
+            raise ApiError(409, "over_refund", "Only the amount owed to the customer can be refunded", refund_due_p=inv["refund_due_p"])
+        moves = [(inv, -amount_p, reference)]
+        if to_invoice:
+            other = get_invoice(conn, to_invoice)
+            if other["id"] == inv["id"] or other["customer_account_id"] != inv["customer_account_id"]:
+                raise ApiError(400, "invoice_mismatch", "Choose another invoice of the same customer")
+            if other["status"] in ("void", "draft") or amount_p > other["due_p"]:
+                raise ApiError(409, "overpayment", "That is more than the other invoice still needs", outstanding_p=other["due_p"])
+            method, moves = "credit", [(inv, -amount_p, other["code"]), (other, amount_p, inv["code"])]
+        for n, (x, amt, ref) in enumerate(moves):
+            pid = conn.execute("INSERT INTO payments(invoice_id,amount_p,method,reference,received_at,by_account_id,idempotency_key) VALUES(?,?,?,?,?,?,?)",
+                               (x["id"], amt, method, str(ref or "").strip()[:120] or None, now_iso(), actor["id"], key if n == 0 else None)).lastrowid
+            paid = x["paid_p"] + amt
+            status = x["status"] if x["status"] == "void" else derive_status(x["total_p"] - x["credited_p"], paid, x["due_date"])
+            conn.execute("UPDATE invoices SET paid_p=?, status=? WHERE id=?", (paid, status, x["id"]))
+            events.emit("payment", conn, pid)
+        log_event(conn, actor["id"], "payment.refund", "invoice", iid, amount_p=amount_p, method=method, to_invoice=to_invoice)
+    return {"invoice": get_invoice(conn, iid), "replayed": False}
+
+
 def refresh_overdue(conn):
     flagged = []
     with tx(conn):

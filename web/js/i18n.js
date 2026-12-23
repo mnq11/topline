@@ -4245,4 +4245,31 @@ Object.assign(ar, {
   "err.invalid_color": "اختر لوناً",
   "err.not_approved": "يُستخدم المصروف المعتمد فقط",
 });
+Object.assign(en, {
+  "rf.title": "Refund the customer",
+  "rf.how": "How",
+  "rf.by": "Pay back by",
+  "rf.toInvoice": "Use for invoice {code} ({due} due)",
+  "rf.done": "Saved",
+  "pay.credit": "Customer credit",
+  "stmt.t_refund": "Refund",
+  "stmt.t_credit_moved": "Credit moved",
+  "rc.owed": "Owed to customer",
+  "err.over_refund": "Only the amount owed to the customer can be refunded",
+  "err.invoice_mismatch": "Choose another invoice of the same customer",
+});
+Object.assign(ar, {
+  "rf.title": "رد المبلغ للعميل",
+  "rf.how": "الطريقة",
+  "rf.by": "رد المبلغ:",
+  "rf.toInvoice": "خصمه من الفاتورة {code} (متبقٍ {due})",
+  "rf.done": "تم الحفظ",
+  "pay.credit": "رصيد العميل",
+  "stmt.t_refund": "رد مبلغ",
+  "stmt.t_credit_moved": "نقل رصيد",
+  "rc.owed": "مستحق للعميل",
+  "err.over_refund": "لا يمكن رد أكثر من المستحق للعميل",
+  "err.invoice_mismatch": "اختر فاتورة أخرى للعميل نفسه",
+});
+
 const D = { en, ar };

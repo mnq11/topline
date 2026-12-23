@@ -72,6 +72,11 @@ def on_invoice(conn, iid):
 @_guard
 def on_payment(conn, pid):
     p = conn.execute("SELECT p.*, i.code AS icode FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE p.id=?", (pid,)).fetchone()
+    if p["method"] == "credit":                              # moved between two invoices of one customer: receivables do not change
+        return
+    if p["amount_p"] < 0:
+        post(conn, p["received_at"][:10], "Refund %s" % p["icode"], [("1100", -p["amount_p"], 0, None), (bank_code(p["method"]), 0, -p["amount_p"], None)], ("payment", pid))
+        return
     post(conn, p["received_at"][:10], "Payment %s" % p["icode"], [(bank_code(p["method"]), p["amount_p"], 0, None), ("1100", 0, p["amount_p"], None)],
          ("payment", pid))
 
@@ -100,6 +105,14 @@ def on_adjust(conn, movement_id, value_p, memo):
     """value_p > 0: stock written up (gain); < 0: written off."""
     post(conn, today(), memo or "Stock adjustment",
          [("1200", max(value_p, 0), max(-value_p, 0), None), ("5100", max(-value_p, 0), max(value_p, 0), None)], ("adjust", movement_id))
+
+
+@_guard
+def on_revalue(conn, product_id, value_p, first):
+    """A typed cost changed the value of stock on hand. The first cost ever given belongs to the opening balance; later corrections are a stock gain or loss."""
+    sku = conn.execute("SELECT sku FROM products WHERE id=?", (product_id,)).fetchone()[0]
+    other = "3000" if first else "5100"
+    post(conn, today(), "Stock revalued %s" % sku, [("1200", max(value_p, 0), max(-value_p, 0), None), (other, max(-value_p, 0), max(value_p, 0), None)])
 
 
 @_guard
@@ -193,6 +206,7 @@ def register():
     events.on("credit_note", on_credit_note)
     events.on("receipt", on_receipt)
     events.on("adjust", on_adjust)
+    events.on("revalue", on_revalue)
     events.on("bill_created", on_bill)
     events.on("bill_voided", on_bill_void)
     events.on("supplier_payment", on_supplier_payment)
@@ -487,12 +501,16 @@ def import_bank_csv(conn, actor, text, batch=None):
 def _candidates(conn, line):
     lo = (dt.datetime.strptime(line["line_date"], "%Y-%m-%d") - dt.timedelta(days=7)).strftime("%Y-%m-%d")
     hi = (dt.datetime.strptime(line["line_date"], "%Y-%m-%d") + dt.timedelta(days=7)).strftime("%Y-%m-%d")
-    if line["amount_p"] > 0:
-        return [dict(r, type="payment") for r in conn.execute(
+    if line["amount_p"]:
+        from_customers = [dict(r, type="payment") for r in conn.execute(
             """SELECT p.id, i.code AS ref, p.amount_p, substr(p.received_at,1,10) AS date, a.name AS party FROM payments p JOIN invoices i ON i.id=p.invoice_id
-               JOIN accounts a ON a.id=i.customer_account_id WHERE p.method<>'cash' AND p.amount_p=? AND substr(p.received_at,1,10) BETWEEN ? AND ?
-               AND p.id NOT IN (SELECT match_id FROM bank_lines WHERE match_type='payment')""", (line["amount_p"], lo, hi))]
-    return [dict(r, type="supplier_payment") for r in conn.execute(
+               JOIN accounts a ON a.id=i.customer_account_id WHERE p.method NOT IN ('cash','credit') AND p.amount_p=? AND substr(p.received_at,1,10) BETWEEN ? AND ?
+               AND p.id NOT IN (SELECT match_id FROM bank_lines WHERE match_type='payment')""", (line["amount_p"], lo, hi))]                      # a refund is a payment below zero
+        if line["amount_p"] > 0:
+            return from_customers
+    else:
+        return []
+    return from_customers + [dict(r, type="supplier_payment") for r in conn.execute(
         """SELECT p.id, b.code AS ref, p.amount_p, p.paid_at AS date, s.name AS party FROM supplier_payments p JOIN supplier_bills b ON b.id=p.bill_id
            JOIN suppliers s ON s.id=p.supplier_id WHERE p.method<>'cash' AND p.amount_p=? AND p.paid_at BETWEEN ? AND ?
            AND p.id NOT IN (SELECT match_id FROM bank_lines WHERE match_type='supplier_payment')""", (-line["amount_p"], lo, hi))] + [dict(r, type="expense") for r in conn.execute(

@@ -6,6 +6,7 @@ import io
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+import inventory
 from db import ApiError, log_event, now_iso, rows, tx
 from xlsxio import HEADER, INPUT, MONEY, NOTE, READONLY, TITLE, read_xlsx, write_xlsx
 
@@ -294,7 +295,9 @@ def apply(conn, actor, filename, b64):
             if c["confirm"]:
                 ops["price_confirmed"] = 1
             if ops:
+                old = conn.execute("SELECT cost_p FROM products WHERE id=?", (pid,)).fetchone()[0]
                 conn.execute("UPDATE products SET %s WHERE id=?" % ",".join("%s=?" % k for k in ops), list(ops.values()) + [pid])
+                inventory.revalue_loose(conn, pid, old)
             if min_level is not None:
                 conn.execute("INSERT INTO inventory_balances(product_id,min_level) VALUES(?,?) "
                              "ON CONFLICT(product_id) DO UPDATE SET min_level=excluded.min_level", (pid, min_level))

@@ -110,7 +110,7 @@ def dataset(conn, name, since=None, limit=None):
     elif name == "customers":
         data = rows(conn.execute(
             """SELECT a.code, COALESCE(a.business_name,a.name) AS customer, a.city, a.postcode, a.status, substr(a.created_at,1,10) AS created,
-                      (SELECT COALESCE(SUM(total_p-paid_p),0) FROM invoices WHERE customer_account_id=a.id AND status IN ('issued','partially_paid','overdue')) AS outstanding_p
+                      (SELECT COALESCE(SUM(MAX(total_p-credited_p-paid_p,0)),0) FROM invoices WHERE customer_account_id=a.id AND status IN ('issued','partially_paid','overdue')) AS outstanding_p
                FROM accounts a WHERE a.role='customer' AND a.email NOT LIKE 'walkin@%' ORDER BY a.code LIMIT ?""", (n,)))
     elif name == "bills":
         data = rows(conn.execute(

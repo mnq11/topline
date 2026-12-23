@@ -34,9 +34,10 @@ export default async function (view, params, ctx) {
         { label: t('rc.outstanding'), render: c => money(c.invoices_p), align: 'end', cls: 'num' },
         { label: t('rc.overdue'), render: c => c.overdue_p ? h('b', { style: { color: 'var(--bad)' } }, money(c.overdue_p)) : '—', align: 'end', cls: 'num' },
         { label: t('rc.openOrders'), render: c => money(c.orders_p), align: 'end', cls: 'num' },
+        customers.some(c => c.credit_p) ? { label: t('rc.owed'), render: c => c.credit_p ? money(c.credit_p) : '—', align: 'end', cls: 'num' } : null,
         { label: t('rc.available'), render: c => c.available_p == null ? '—' : h('span', { style: c.available_p < 0 ? { color: 'var(--bad)' } : {} }, money(c.available_p)), align: 'end', cls: 'num' },
         { label: t('common.status'), render: c => c.credit_hold ? pill(t('cr.hold'), 'bad') : c.over_limit ? pill(t('rc.overLimit'), 'bad') : pill(t('rc.ok'), 'ok') },
-        { label: '', render: stmtBtn }], customers) : empty('✅', t('rc.nothing')))));
+        { label: '', render: stmtBtn }].filter(Boolean), customers) : empty('✅', t('rc.nothing')))));
   }
   const tile = (k, v, tone) => h('div', { class: 'tile ' + (tone || '') }, h('div', { class: 'k' }, k), h('div', { class: 'v num' }, v));
 

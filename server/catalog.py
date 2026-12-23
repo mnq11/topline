@@ -175,8 +175,12 @@ def save_product(conn, data, product_id=None):
     if vals["min_order_qty"] > MAX_LINE_QTY:
         raise ApiError(400, "invalid_number", "min_order_qty is out of range")
     if product_id:
+        import inventory
         sets = ",".join("%s=?" % k for k in vals)
+        old = conn.execute("SELECT cost_p FROM products WHERE id=?", (product_id,)).fetchone()
         conn.execute("UPDATE products SET %s WHERE id=?" % sets, list(vals.values()) + [product_id])
+        if old:
+            inventory.revalue_loose(conn, product_id, old[0])
         return product_id
     cat = conn.execute("SELECT id FROM categories WHERE slug=? OR id=?",
                        (data.get("category"), data.get("category_id") or -1)).fetchone()

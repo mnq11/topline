@@ -82,11 +82,12 @@ def check_credit(conn, actor, customer, order_total_p, rid=None, override=False)
 
 def overview(conn):
     out = []
+    owed = {r[0]: r[1] for r in conn.execute("SELECT customer_account_id, SUM(paid_p-(total_p-credited_p)) FROM invoices WHERE paid_p>total_p-credited_p GROUP BY 1")}
     for cu in rows(conn.execute("SELECT * FROM accounts WHERE role='customer' AND status='active' ORDER BY business_name, name")):
         ex = exposure(conn, cu["id"])
         limit = cu["credit_limit_p"] or None
         out.append({"id": cu["id"], "code": cu["code"], "name": cu["business_name"] or cu["name"], "credit_limit_p": limit, "credit_hold": bool(cu["credit_hold"]),
-                    "payment_terms_days": cu["payment_terms_days"], **ex, "available_p": (limit - ex["total_p"]) if limit else None,
+                    "payment_terms_days": cu["payment_terms_days"], "credit_p": owed.get(cu["id"], 0), **ex, "available_p": (limit - ex["total_p"]) if limit else None,
                     "over_limit": bool(limit and ex["total_p"] > limit)})
     return out
 
@@ -114,7 +115,8 @@ def statement(conn, actor, cid, date_from=None, date_to=None):
         ev.append((n["d"], 1, n["code"], "credit_note", 0, n["total_p"], n["icode"], None))
     for p in conn.execute("""SELECT p.id, substr(p.received_at,1,10) AS d, p.amount_p, p.method, i.code AS icode FROM payments p JOIN invoices i ON i.id=p.invoice_id
                              WHERE i.customer_account_id=?""", (cu["id"],)):
-        ev.append((p["d"], 2, "PAY-%05d" % p["id"], "payment", 0, p["amount_p"], p["icode"], p["method"]))
+        back = p["amount_p"] < 0
+        ev.append((p["d"], 2, "PAY-%05d" % p["id"], "credit_moved" if p["method"] == "credit" else "refund" if back else "payment", -p["amount_p"] if back else 0, 0 if back else p["amount_p"], p["icode"], p["method"]))
     ev.sort(key=lambda x: x[:3])
     opening = sum(e[4] - e[5] for e in ev if e[0] < a)
     run, lines = opening, []
@@ -128,7 +130,8 @@ def statement(conn, actor, cid, date_from=None, date_to=None):
             age[_bucket(_days_over(r["due_date"]))] += r["bal"]
     return {"customer": {"id": cu["id"], "code": cu["code"], "name": cu["business_name"] or cu["name"], "address": cu["address"], "city": cu["city"], "postcode": cu["postcode"]},
             "date_from": date_from, "date_to": b, "opening_p": opening, "lines": lines, "closing_p": run, "ageing": age, "overdue_p": sum(v for k, v in age.items() if k != "current"),
-            "totals": {k: sum(l["debit_p"] + l["credit_p"] for l in lines if l["type"] == t) for k, t in (("invoices_p", "invoice"), ("payments_p", "payment"), ("credits_p", "credit_note"))}}
+            "totals": {k: sum(l["debit_p"] + l["credit_p"] for l in lines if l["type"] == t) for k, t in (("invoices_p", "invoice"), ("payments_p", "payment"), ("credits_p", "credit_note"), ("refunds_p", "refund"))},
+            "credit_p": conn.execute("SELECT COALESCE(SUM(MAX(paid_p-(total_p-credited_p),0)),0) FROM invoices WHERE customer_account_id=?", (cu["id"],)).fetchone()[0]}
 
 
 def statement_csv(st):

@@ -272,7 +272,7 @@ def statement_html(st, st_set):
         out.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class='num'>%s</td><td class='num'>%s</td><td class='num'>%s</td></tr>" % (
             e(l["date"]), e(l["ref"]), e(l["type"].replace("_", " ")), e(l["invoice"]), money(l["debit_p"]) if l["debit_p"] else "", money(l["credit_p"]) if l["credit_p"] else "", money(l["balance_p"])))
     out.append("</table><table class='tot' style='width:320px;margin-left:auto'><tr><td>Invoices in this period</td><td class='num'>%s</td></tr><tr><td>Payments received</td><td class='num'>-%s</td></tr>%s<tr class='grand'><td>Balance due</td><td class='num'>%s</td></tr></table>" % (
-        money(st["totals"]["invoices_p"]), money(st["totals"]["payments_p"]), "<tr><td>Credit notes</td><td class='num'>-%s</td></tr>" % money(st["totals"]["credits_p"]) if st["totals"]["credits_p"] else "", _signed(st["closing_p"])))
+        money(st["totals"]["invoices_p"]), money(st["totals"]["payments_p"]), ("<tr><td>Credit notes</td><td class='num'>-%s</td></tr>" % money(st["totals"]["credits_p"]) if st["totals"]["credits_p"] else "") + ("<tr><td>Refunded</td><td class='num'>%s</td></tr>" % money(st["totals"]["refunds_p"]) if st["totals"]["refunds_p"] else ""), _signed(st["closing_p"])))
     ag = st["ageing"]
     out.append("<h3>Ageing of open invoices</h3><table><tr><th>Not yet due</th><th>1-30 days</th><th>31-60 days</th><th>61-90 days</th><th>90+ days</th></tr><tr>%s</tr></table>" %
                "".join("<td class='num'>%s</td>" % money(ag[k]) for k in ("current", "d1_30", "d31_60", "d61_90", "d90_plus")))

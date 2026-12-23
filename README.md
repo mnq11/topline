@@ -153,3 +153,9 @@ A 3D turntable was tried and dropped: a single front photo cannot give a true ba
 - **Statements** — distributor (`/profits/<id>/statement`) and customer, for any period, with print, PDF and CSV.
 - **Catalogue** (`server/catalogue_html.py`, `server/covers.py`) — one customer's prices, chosen categories, an advert page before each category. Administrators change the words, colour and picture of those pages in `#/covers`.
 - **PDF files** (`web/js/print.js`) — every printable document can be saved or shared as a PDF. Pages are drawn on the device with self-hosted `html2canvas-pro` 2.6.9 (MIT), so the text in the file is a picture; the browser's own print keeps selectable text.
+
+## Refunds, stock value, whole-system check (migration 019)
+
+- **Refunds** — `POST /invoices/<id>/refunds` hands back what a customer is owed after a return on a paid invoice, or puts it on another open invoice of the same customer. Refunds are payment rows below zero; method `credit` is a move between two invoices and posts nothing.
+- **Stock outside batches** keeps its own cost (`inventory_balances.loose_cost_p`), so a changing average cost no longer separates the stock account from the stock. Typing a new cost revalues that stock in the ledger.
+- **`tests/test_phase7.py`** trades at random (orders, invoices, payments, returns, refunds, purchases, containers, expenses, payouts, counts) and then requires ledger, statements, ageing, VAT, stock and distributor profit to agree to the penny.

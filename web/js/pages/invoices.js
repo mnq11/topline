@@ -59,6 +59,29 @@ async function detail(view, id, ctx) {
     });
   }
 
+  async function refund() {
+    const open = (await api.get('/invoices?status=open')).filter(i => i.customer_account_id === inv.customer_account_id && i.id !== inv.id && i.total_p - i.credited_p - i.paid_p > 0 && !['draft', 'void'].includes(i.status));
+    const left = i => i.total_p - i.credited_p - i.paid_p;
+    const amount = h('input', { value: penceToPounds(inv.refund_due_p), inputmode: 'decimal', dir: 'ltr' }), ref = h('input', {});
+    const refRow = h('label', { class: 'f' }, t('invoice.reference'), ref);
+    const how = h('select', { onchange: () => {
+      const to = open.find(i => 'inv:' + i.id === how.value);
+      refRow.hidden = !!to; amount.value = penceToPounds(to ? Math.min(inv.refund_due_p, left(to)) : inv.refund_due_p);
+    } }, ['bank_transfer', 'cash', 'card', 'cheque', 'other'].map(m => h('option', { value: m }, t('rf.by') + ' ' + t('pay.' + m))),
+    open.map(i => h('option', { value: 'inv:' + i.id }, t('rf.toInvoice', { code: i.code, due: money(left(i)) }))));
+    const key = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+    modal({
+      title: t('rf.title'), body: h('div', { class: 'stack' }, h('div', { class: 'muted' }, t('cn.refundDue'), ': ', h('b', {}, money(inv.refund_due_p))),
+        h('label', { class: 'f' }, t('rf.how'), how), h('label', { class: 'f' }, t('invoice.amount') + ' (£)', amount), refRow),
+      footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('common.save'), { kind: 'primary', onclick: async () => {
+        const p = poundsToPence(amount.value), to = how.value.startsWith('inv:') ? +how.value.slice(4) : null;
+        if (!(p > 0)) return toast(t('err.invalid_amount'), 'bad');
+        try { await api.post(`/invoices/${inv.id}/refunds`, to ? { amount_p: p, to_invoice: to } : { amount_p: p, method: how.value, reference: ref.value }, { 'Idempotency-Key': key }); toast(t('rf.done'), 'ok'); close(); ctx.reload(); }
+        catch (e) { toast(errMsg(e), 'bad'); }
+      } })],
+    });
+  }
+
   const canCredit = canFin && !['draft', 'void'].includes(inv.status) && (inv.items.some(i => i.qty - i.credited_qty > 0) || inv.charges.some(c => !c.credited_net_p));
 
   function editInvoice() {
@@ -106,6 +129,7 @@ async function detail(view, id, ctx) {
     inv.distributor_id && inv.items.some(i => i.dist_profit_p) ? btn(t('pf.fromInvoice'), { icon: 'profits', onclick: async () => { try { const r = await api.post(`/profits/${canFin ? inv.distributor_id : 'me'}/invoices`, { invoice_ids: [inv.id] }); toast(t('pf.made', { code: r.code, sum: money(r.total_p) }), 'ok'); ctx.nav(canFin ? 'profits/' + inv.distributor_id : 'profits'); } catch (e) { toast(errMsg(e), 'bad'); } } }) : null,
     inv.reservation_id ? btn(inv.reservation_code, { icon: 'orders', onclick: () => ctx.nav('orders/' + inv.reservation_id) }) : null,
     canFin && inv.due_p > 0 && inv.status !== 'void' ? btn(t('invoice.recordPayment'), { kind: 'primary', icon: 'plus', onclick: pay }) : null,
+    canFin && inv.refund_due_p > 0 ? btn(t('rf.title'), { kind: 'primary', icon: 'receivables', onclick: refund }) : null,
     canFin && !['draft', 'void'].includes(inv.status) ? btn(t('invoice.edit'), { icon: 'edit', onclick: editInvoice }) : null,
     canCredit ? btn(t('cn.create'), { icon: 'edit', onclick: creditNote }) : null,
     S.dev && isAdmin && inv.due_p > 0 ? btn(t('dev.ageInvoice'), { small: true, onclick: async () => { await api.post('/dev/age-invoice', { id: inv.id, days: 30 }); await api.post('/dev/run-cron'); toast(t('dev.cronDone'), 'ok'); ctx.reload(); } }) : null);

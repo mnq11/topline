@@ -2156,6 +2156,12 @@ def r_payment(c):
     return (res, 200 if res["replayed"] else 201)
 
 
+@route("POST", "/invoices/<id>/refunds", roles=perms.FINANCE)
+def r_refund(c):
+    res = billing.refund(c.conn, c.account, c.int_param("id"), c.body.get("amount_p"), c.body.get("method") or "bank_transfer", c.body.get("reference"), c.body.get("to_invoice"), c.idem)
+    return (res, 200 if res["replayed"] else 201)
+
+
 # ============================ accounts ============================
 @route("GET", "/accounts", roles=["admin", "distributor", "accountant"])
 def r_accounts(c):

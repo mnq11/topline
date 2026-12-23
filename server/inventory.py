@@ -147,6 +147,8 @@ def post_receipt(conn, actor, lines, supplier_ref=None, note=None, container_id=
     code = set_code(conn, "stock_receipts", rid, "RC")
     for ln in lines:
         pid, qty, cost = ln["product_id"], ln["qty"], ln["unit_cost_p"]
+        if cost is None:           # not stated: the product's current cost, so that the stock enters the books at the value it will leave with
+            cost = conn.execute("SELECT cost_p FROM products WHERE id=?", (pid,)).fetchone()["cost_p"]
         bal = balance(conn, pid)
         wh.sync(conn, pid)
         batch_no = ln["batch_no"] or code
@@ -193,6 +195,35 @@ def unbatched_qty(conn, product_id, on_hand=None):
     return max(on_hand - batched, 0)
 
 
+def loose_cost(conn, product_id):
+    """Unit cost of stock that is not in a batch. The product's own cost is a moving average, so it cannot be used once it has changed."""
+    r = conn.execute("SELECT COALESCE(b.loose_cost_p,p.cost_p) FROM products p LEFT JOIN inventory_balances b ON b.product_id=p.id WHERE p.id=?", (product_id,)).fetchone()
+    return r[0] if r else None
+
+
+def blend_loose(conn, product_id, qty, cost):
+    """`qty` units at `cost` are about to join the stock outside batches (call before on_hand changes)."""
+    if cost is None:
+        return
+    have, old = unbatched_qty(conn, product_id), loose_cost(conn, product_id)
+    new = cost if not have or old is None else (have * old + qty * cost + (have + qty) // 2) // (have + qty)
+    conn.execute("UPDATE inventory_balances SET loose_cost_p=? WHERE product_id=?", (new, product_id))
+
+
+def revalue_loose(conn, product_id, old_cost, by=None):
+    """The administrator typed a new cost. Stock outside batches takes it, and the books follow (batches keep the cost they were bought at)."""
+    new = conn.execute("SELECT cost_p FROM products WHERE id=?", (product_id,)).fetchone()[0]
+    if new == old_cost or new is None:
+        return
+    balance(conn, product_id)
+    was = conn.execute("SELECT loose_cost_p FROM inventory_balances WHERE product_id=?", (product_id,)).fetchone()[0]
+    was = was if was is not None else old_cost
+    conn.execute("UPDATE inventory_balances SET loose_cost_p=? WHERE product_id=?", (new, product_id))
+    value = unbatched_qty(conn, product_id) * (new - (was or 0))
+    if value:
+        events.emit("revalue", conn, product_id, value, was is None)
+
+
 def consume_stock(conn, product_id, qty, batch_id=None, warehouse_id=None):
     """Decide where `qty` units physically come from. Order: dated batches that are still in date (first expiry first),
     then undated batches and unbatched stock, and only as a last resort batches that are already past their date.
@@ -209,7 +240,7 @@ def consume_stock(conn, product_id, qty, batch_id=None, warehouse_id=None):
         wh.sub(conn, b["warehouse_id"], product_id, qty)
         return [(batch_id, qty, b["unit_cost_p"], b["warehouse_id"])]
     day = today()
-    cost_default = conn.execute("SELECT cost_p FROM products WHERE id=?", (product_id,)).fetchone()["cost_p"]
+    cost_default = loose_cost(conn, product_id)
     batches = rows(conn.execute("SELECT * FROM stock_batches WHERE product_id=? AND qty_remaining>0 AND quarantined=0 ORDER BY id", (product_id,)))
     if warehouse_id is not None:
         batches = [b for b in batches if b["warehouse_id"] == warehouse_id]
@@ -265,7 +296,7 @@ def adjust_stock(conn, actor, product_id, delta, note=None, batch_id=None, wareh
         if delta < 0:
             value = -sum(q * (c or 0) for _b, q, c, _w in picks)
         else:
-            value = delta * (conn.execute("SELECT COALESCE(cost_p,0) FROM products WHERE id=?", (product_id,)).fetchone()[0] or 0)
+            value = delta * (loose_cost(conn, product_id) or 0)
         events.emit("adjust", conn, mid, value, "Stock adjustment" + (": %s" % note if note else ""))
         allocations = allocate_backorders(conn, product_id) if delta > 0 else []
         log_event(conn, actor["id"], "stock.adjust", "product", product_id, delta=delta, note=note, batch_id=batch_id)
@@ -285,7 +316,9 @@ def restock_units(conn, product_id, item_batches, qty, ref_id, by):
         if take <= 0:
             continue
         conn.execute("UPDATE invoice_item_batches SET returned_qty=returned_qty+? WHERE id=?", (take, ib["id"]))
-        if ib["batch_id"]:
+        if not ib["batch_id"]:
+            blend_loose(conn, product_id, take, ib["unit_cost_p"])
+        else:
             conn.execute("UPDATE stock_batches SET qty_remaining=qty_remaining+? WHERE id=?", (take, ib["batch_id"]))
             b = conn.execute("SELECT warehouse_id FROM stock_batches WHERE id=?", (ib["batch_id"],)).fetchone()
             back_to[b["warehouse_id"]] = back_to.get(b["warehouse_id"], 0) + take

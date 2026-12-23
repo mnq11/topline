@@ -101,10 +101,10 @@ def company_split(conn):
     """{distributor id (0 = direct sales): sales, cost, distributor profit, company profit} after credit notes. Goods only: delivery charges and VAT are left out."""
     out = {}
     for r in conn.execute("""SELECT COALESCE(i.distributor_id,0) AS did, SUM(it.line_net_p) AS net, SUM(COALESCE(it.unit_cost_p,0)*it.qty) AS cost, SUM(it.dist_profit_p) AS dp,
-                                    SUM(it.unit_cost_p IS NULL) AS uncosted FROM invoice_items it JOIN invoices i ON i.id=it.invoice_id WHERE i.status<>'void' GROUP BY 1"""):
+                                    SUM(it.unit_cost_p IS NULL) AS uncosted FROM invoice_items it JOIN invoices i ON i.id=it.invoice_id GROUP BY 1"""):              # an invoice is only void once it is fully credited, and the credits are taken off below
         out[r["did"]] = {"sales_p": r["net"], "cost_p": r["cost"], "dist_profit_p": r["dp"], "uncosted": r["uncosted"]}
     for r in conn.execute("""SELECT COALESCE(i.distributor_id,0) AS did, SUM(c.line_net_p) AS net, SUM(CASE WHEN n.restocked THEN COALESCE(c.unit_cost_p,0)*c.qty ELSE 0 END) AS cost, SUM(c.dist_profit_p) AS dp
-                             FROM credit_note_items c JOIN credit_notes n ON n.id=c.credit_note_id JOIN invoices i ON i.id=n.invoice_id WHERE i.status<>'void' GROUP BY 1"""):
+                             FROM credit_note_items c JOIN credit_notes n ON n.id=c.credit_note_id JOIN invoices i ON i.id=n.invoice_id GROUP BY 1"""):
         o = out[r["did"]]
         o["sales_p"], o["cost_p"], o["dist_profit_p"] = o["sales_p"] - r["net"], o["cost_p"] - r["cost"], o["dist_profit_p"] - r["dp"]
     for o in out.values():
@@ -168,7 +168,7 @@ def _uninvoiced(conn, did, ids=None):
     done = {r[0]: r[1] for r in conn.execute("""SELECT x.invoice_id, SUM(x.amount_p) FROM profit_invoice_items x JOIN profit_invoices p ON p.id=x.profit_invoice_id
                                                 WHERE p.distributor_id=? AND p.status='issued' GROUP BY 1""", (did,))}
     out = []
-    for i in rows(conn.execute(_INV + " AND i.distributor_id=? AND i.status<>'void' ORDER BY i.id", (did,))):
+    for i in rows(conn.execute(_INV + " AND i.distributor_id=? ORDER BY i.id", (did,))):
         left = i["profit_p"] - done.get(i["id"], 0)
         if left and (ids is None or i["id"] in ids or left < 0):          # a later credit note is always taken along
             out.append(dict(i, left_p=left))
