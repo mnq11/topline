@@ -140,12 +140,12 @@ export const pill = (text, tone = '') => h('span', { class: 'badge ' + tone }, t
 export const customerLabel = o => o.customer_business || o.customer_name || '';
 
 // ---- toast / modal ----
-export function toast(msg, kind = '') {
+export function toast(msg, kind = '', action) {              // action: {label, onclick}
   let box = document.getElementById('toasts');
   if (!box) { box = h('div', { id: 'toasts' }); document.body.append(box); }
-  const el = h('div', { class: 'toast ' + kind }, msg);
+  const el = h('div', { class: 'toast ' + kind, role: 'status' }, msg, action ? h('button', { type: 'button', onclick: () => { el.remove(); action.onclick(); } }, action.label) : null);
   box.append(el);
-  setTimeout(() => el.remove(), 3800);
+  setTimeout(() => el.remove(), action ? 6000 : 3800);
 }
 let modalSeq = 0;
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';

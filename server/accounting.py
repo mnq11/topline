@@ -123,7 +123,7 @@ def on_supplier_payment(conn, spid):
     post(conn, p["paid_at"], "Payment of %s" % p["bcode"], [("2000", p["amount_p"], 0, None), (bank_code(p["method"]), 0, p["amount_p"], None)], ("supplier_payment", spid))
 
 
-EXPENSE_CODES = {"freight": "5200", "clearance": "5200", "port": "5200", "transport": "5200", "fuel": "5200", "rent": "5400", "utilities": "5400", "bank": "5600"}
+EXPENSE_CODES = {"freight": "5200", "clearance": "5200", "port": "5200", "transport": "5200", "fuel": "5200", "rent": "5400", "utilities": "5400", "bank": "5600", "loading": "5200", "storage": "5400"}
 
 
 def expense_account(conn, e):
@@ -145,10 +145,35 @@ def on_expense(conn, eid):
          [(expense_account(conn, e), e["cost_p"], 0, None), ("2210", e["total_p"] - e["cost_p"], 0, None), (bank_code(e["pay_method"]), 0, e["total_p"], None)], ("expense", eid))
 
 
+def _expense_origin(conn, eid):
+    """(journal entry of the expense, account that got the cost), or (None, None) when it was approved before the books started."""
+    e = conn.execute("SELECT * FROM journal_entries WHERE source_type='expense' AND source_id=?", (eid,)).fetchone()
+    if not e:
+        return None, None
+    r = conn.execute("""SELECT a.code FROM journal_lines l JOIN ledger_accounts a ON a.id=l.account_id WHERE l.entry_id=? AND l.debit_p>0 AND a.code<>'2210' ORDER BY l.id LIMIT 1""", (e["id"],)).fetchone()
+    return e, r[0] if r else None
+
+
+def _move_expense(conn, x, src, dst):
+    if src and dst and src != dst:
+        post(conn, today(), "Expense %s moved %s -> %s" % (x["code"], src, dst), [(dst, x["cost_p"], 0, None), (src, 0, x["cost_p"], None)])
+        conn.execute("UPDATE expenses SET ledger_moved=? WHERE id=?", (dst, x["id"]))
+
+
+@_guard
+def on_expense_moved(conn, eid):
+    """Linked to (or released from) a container after approval: only the cost changes account."""
+    x = conn.execute("SELECT * FROM expenses WHERE id=?", (eid,)).fetchone()
+    _e, origin = _expense_origin(conn, eid)
+    _move_expense(conn, x, x["ledger_moved"] or origin, expense_account(conn, x))
+
+
 @_guard
 def on_expense_void(conn, eid):
-    e = conn.execute("SELECT * FROM journal_entries WHERE source_type='expense' AND source_id=?", (eid,)).fetchone()
+    e, origin = _expense_origin(conn, eid)
     if e:
+        x = conn.execute("SELECT * FROM expenses WHERE id=?", (eid,)).fetchone()
+        _move_expense(conn, x, x["ledger_moved"], origin)
         _reverse(conn, e, None, today(), "Void of expense", ("expense_void", eid))
 
 
@@ -161,6 +186,7 @@ def on_payout(conn, pid):
 def register():
     events.on("distributor_payout", on_payout)
     events.on("expense_approved", on_expense)
+    events.on("expense_moved", on_expense_moved)
     events.on("expense_voided", on_expense_void)
     events.on("invoice_issued", on_invoice)
     events.on("payment", on_payment)

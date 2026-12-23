@@ -100,8 +100,10 @@ async function detail(view, id, ctx) {
   }
 
   const actions = h('div', { class: 'row' }, btn(t('common.back'), { onclick: () => ctx.nav('invoices') }),
-    h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print`, target: '_blank' }, svg('print'), t(canFin ? 'invoice.printCustomer' : 'invoice.print')),
+    h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print`, target: '_blank' }, svg('print'), t(canFin || inv.distributor_id ? 'invoice.printCustomer' : 'invoice.print')),
     canFin ? h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print?copy=internal`, target: '_blank' }, svg('print'), t('invoice.printInternal')) : null,
+    inv.distributor_id ? h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print?copy=distributor`, target: '_blank' }, svg('print'), t('invoice.printDistributor')) : null,
+    inv.distributor_id && inv.items.some(i => i.dist_profit_p) ? btn(t('pf.fromInvoice'), { icon: 'profits', onclick: async () => { try { const r = await api.post(`/profits/${canFin ? inv.distributor_id : 'me'}/invoices`, { invoice_ids: [inv.id] }); toast(t('pf.made', { code: r.code, sum: money(r.total_p) }), 'ok'); ctx.nav(canFin ? 'profits/' + inv.distributor_id : 'profits'); } catch (e) { toast(errMsg(e), 'bad'); } } }) : null,
     inv.reservation_id ? btn(inv.reservation_code, { icon: 'orders', onclick: () => ctx.nav('orders/' + inv.reservation_id) }) : null,
     canFin && inv.due_p > 0 && inv.status !== 'void' ? btn(t('invoice.recordPayment'), { kind: 'primary', icon: 'plus', onclick: pay }) : null,
     canFin && !['draft', 'void'].includes(inv.status) ? btn(t('invoice.edit'), { icon: 'edit', onclick: editInvoice }) : null,

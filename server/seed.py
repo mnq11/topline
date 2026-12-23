@@ -138,7 +138,7 @@ def seed_demo(conn):
                 conn.execute("INSERT INTO price_rules(product_id,min_qty,unit_price_p,label,created_at) VALUES(?,?,?,?,?)",
                              (p["id"], 10, int(p["base_price_p"] * 0.95) // 5 * 5, "10+ cartons", now))
                 conn.execute("INSERT INTO price_rules(product_id,min_qty,unit_price_p,label,created_at) VALUES(?,?,?,?,?)",
-                             (p["id"], 40, int(p["base_price_p"] * 0.90) // 5 * 5, "Pallet offer", now))
+                             (p["id"], 40, int(p["base_price_p"] * 0.93) // 5 * 5, "Pallet offer", now))
         for p in prods[:3]:
             conn.execute("""INSERT INTO price_rules(product_id,account_id,min_qty,unit_price_p,valid_from,valid_to,label,created_at)
                             VALUES(?,?,?,?,?,?,?,?)""",
@@ -218,7 +218,7 @@ def seed_demo(conn):
     seed_offers(conn, adm, dist1, c1)
 
 
-WIPE_ORDER = ["offer_sends", "offer_items", "offers", "order_requests", "distributor_payouts", "wa_messages", "cash_plan_items", "ticket_messages", "tickets", "crm_activities", "leads", "pos_sales", "pos_shifts", "payroll_records", "attendance", "leave_requests", "employees", "production_orders", "bom_items", "boms", "recalls", "non_conformances", "temp_logs", "storage_zones", "stocktake_lines", "stocktakes", "wh_exceptions", "pick_list_items", "pick_lists", "fleet_alert_log", "work_orders", "asset_schedules", "assets", "vehicle_checks", "vehicle_services", "fuel_logs", "outbox", "password_resets", "delivery_events", "deliveries", "vehicles", "bank_lines", "journal_lines", "journal_entries", "supplier_payments", "supplier_bills", "purchase_order_items", "purchase_orders", "suppliers", "stock_transfer_items", "stock_transfers", "warehouse_stock", "event_log", "notifications", "payments", "credit_note_charges", "credit_note_items", "credit_notes", "invoice_charges", "invoice_item_batches",
+WIPE_ORDER = ["profit_invoice_items", "profit_invoices", "category_covers", "offer_sends", "offer_items", "offers", "order_requests", "distributor_payouts", "wa_messages", "cash_plan_items", "ticket_messages", "tickets", "crm_activities", "leads", "pos_sales", "pos_shifts", "payroll_records", "attendance", "leave_requests", "employees", "production_orders", "bom_items", "boms", "recalls", "non_conformances", "temp_logs", "storage_zones", "stocktake_lines", "stocktakes", "wh_exceptions", "pick_list_items", "pick_lists", "fleet_alert_log", "work_orders", "asset_schedules", "assets", "vehicle_checks", "vehicle_services", "fuel_logs", "outbox", "password_resets", "delivery_events", "deliveries", "vehicles", "bank_lines", "journal_lines", "journal_entries", "supplier_payments", "supplier_bills", "purchase_order_items", "purchase_orders", "suppliers", "stock_transfer_items", "stock_transfers", "warehouse_stock", "event_log", "notifications", "payments", "credit_note_charges", "credit_note_items", "credit_notes", "invoice_charges", "invoice_item_batches",
               "invoice_items", "invoices", "expense_files", "container_costs", "expenses", "expense_exports", "container_fx", "fx_cache", "container_items", "containers", "stock_batches", "backorders", "reservation_charges", "reservation_items",
               "reservations", "stock_receipt_items", "stock_receipts", "stock_movements", "inventory_balances",
               "product_visibility_rules", "price_rules", "products", "categories", "sessions", "accounts"]

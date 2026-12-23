@@ -75,12 +75,16 @@ def internal(conn, actor, iid):
     inv = get_invoice(conn, iid, actor)
     d = conn.execute("SELECT COALESCE(business_name,name) FROM accounts WHERE id=?", (inv["distributor_id"],)).fetchone()
     inv["distributor_name"] = d[0] if d else None
+    after_credits(conn, inv)
+    return inv
+
+
+def after_credits(conn, inv):
     for i in inv["items"]:
         r = conn.execute("""SELECT COALESCE(SUM(c.line_net_p),0), COALESCE(SUM(c.dist_profit_p),0), COALESCE(SUM(CASE WHEN n.restocked THEN c.qty ELSE 0 END),0)
                             FROM credit_note_items c JOIN credit_notes n ON n.id=c.credit_note_id WHERE c.invoice_item_id=?""", (i["id"],)).fetchone()
         i["credited_net_p"], i["credited_dist_p"] = r[0], r[1]
-        i["cost_p"] = (i["qty"] - r[2]) * (i["unit_cost_p"] or 0)
-    return inv
+        i["cost_p"] = (i["qty"] - r[2]) * (i.get("unit_cost_p") or 0)
 
 
 def private(inv, actor):

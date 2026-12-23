@@ -12,7 +12,8 @@ from expenses import CATEGORIES
 from inventory import _norm_line, parse_date, post_receipt
 from xlsxio import HEADER, write_xlsx
 
-KINDS = ("freight", "duty", "clearance", "insurance", "port", "transport", "other")
+KINDS = ("freight", "duty", "clearance", "insurance", "port", "transport", "loading", "storage", "other")
+SHIPPING = ("freight",)            # shown apart from every other cost
 
 
 def _int(v, what, minimum=0):
@@ -48,25 +49,31 @@ def compute(items, costs, basis="value"):
     """Pure function used by the preview, the save and the tests.
     items: [{qty, unit_cost_p, goods_p?, sell_price_p?}], costs: [{amount_p}]. Returns lines with alloc_p / landed_total_p / landed_unit_p,
     the planned profit per line (selling price ex VAT minus landed cost) and the totals."""
+    ship = sum(c["amount_p"] for c in costs if c.get("kind") in SHIPPING)
     extra = sum(c["amount_p"] for c in costs)
     goods = [i["goods_p"] if i.get("goods_p") is not None else i["qty"] * i["unit_cost_p"] for i in items]
     weights = goods if basis == "value" and sum(goods) > 0 else [i["qty"] for i in items]
-    shares = allocate(extra, weights)
+    ships, others = allocate(ship, weights), allocate(extra - ship, weights)
     lines, revenue, profit = [], 0, 0
-    for i, g, a in zip(items, goods, shares):
+    for i, g, sh, ot in zip(items, goods, ships, others):
+        a = sh + ot
         landed, qty, sell = g + a, i["qty"], i.get("sell_price_p")
-        ln = {"goods_p": g, "alloc_p": a, "landed_total_p": landed,
+        bp = i.get("sell_disc_bp") or 0
+        ln = {"goods_p": g, "alloc_p": a, "ship_p": sh, "other_p": ot, "ship_unit_p": (sh * 2 + qty) // (2 * qty), "sell_disc_bp": bp, "sell_net_p": None, "markup_pct": None, "landed_total_p": landed,
               "landed_unit_p": (landed * 2 + qty) // (2 * qty),     # round half up
               "uplift_pct": _pct(a, g), "sell_price_p": sell, "revenue_p": None, "profit_p": None, "profit_unit_p": None, "margin_pct": None}
         if sell is not None:
-            ln["revenue_p"] = qty * sell
+            ln["revenue_p"] = qty * sell - (qty * sell * bp + 5000) // 10000
+            ln["sell_net_p"] = sell - (sell * bp + 5000) // 10000
+            ln["markup_pct"] = _pct(ln["revenue_p"] - landed, landed)
             ln["profit_p"] = ln["revenue_p"] - landed
-            ln["profit_unit_p"] = sell - ln["landed_unit_p"]
+            ln["profit_unit_p"] = ln["sell_net_p"] - ln["landed_unit_p"]
             ln["margin_pct"] = _pct(ln["profit_p"], ln["revenue_p"])
             revenue += ln["revenue_p"]
             profit += ln["profit_p"]
         lines.append(ln)
-    return {"lines": lines, "goods_p": sum(goods), "extra_p": extra, "landed_p": sum(goods) + extra, "units": sum(i["qty"] for i in items),
+    return {"lines": lines, "goods_p": sum(goods), "extra_p": extra, "ship_p": ship, "other_p": extra - ship, "landed_p": sum(goods) + extra,
+            "markup_pct": _pct(profit, sum(goods) + extra) if revenue else None, "units": sum(i["qty"] for i in items),
             "uplift_pct": _pct(extra, sum(goods)), "revenue_p": revenue, "profit_p": profit, "margin_pct": _pct(profit, revenue)}
 
 
@@ -117,6 +124,9 @@ def _clean(data, conn):
         n.update(unit_cost_orig_m=orig, unit_cost_p=fx.to_pence(orig, rate), goods_p=fx.to_pence(orig, rate, n["qty"]))
         sell = it.get("sell_price_p")
         n["sell_price_p"] = p["base_price_p"] if sell in (None, "") else _int(sell, "Selling price")
+        n["sell_disc_bp"] = _int(it.get("sell_disc_bp") or 0, "Discount")
+        if n["sell_disc_bp"] > 10000:
+            raise ApiError(400, "invalid_discount", "The discount cannot be more than 100%")
         items.append(n)
     if not items:
         raise ApiError(400, "no_items", "Add at least one product line")
@@ -163,9 +173,9 @@ def _save_children(conn, cid, items, costs, calc, rates):
     for it, ln in zip(items, calc["lines"]):
         conn.execute(
             """INSERT INTO container_items(container_id,product_id,qty,unit_cost_p,batch_no,expiry_date,alloc_p,landed_total_p,landed_unit_p,
-                                           unit_cost_orig_m,goods_p,sell_price_p) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                           unit_cost_orig_m,goods_p,sell_price_p,sell_disc_bp) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (cid, it["product_id"], it["qty"], it["unit_cost_p"], it["batch_no"], it["expiry_date"], ln["alloc_p"],
-             ln["landed_total_p"], ln["landed_unit_p"], it["unit_cost_orig_m"], it["goods_p"], it["sell_price_p"]))
+             ln["landed_total_p"], ln["landed_unit_p"], it["unit_cost_orig_m"], it["goods_p"], it["sell_price_p"], it["sell_disc_bp"]))
     for c in costs:
         conn.execute("INSERT INTO container_costs(container_id,kind,amount_p,note,currency,amount_orig_m) VALUES(?,?,?,?,?,?)",
                      (cid, c["kind"], c["amount_p"], c["note"], c["currency"], c["amount_orig_m"]))
@@ -204,7 +214,7 @@ def get(conn, cid):
     if not c:
         raise ApiError(404, "container_not_found", "Container not found")
     c["items"] = rows(conn.execute(
-        """SELECT i.*, p.sku, p.name, p.sale_unit, p.base_price_p FROM container_items i
+        """SELECT i.*, p.sku, p.name, p.sale_unit, p.units_per_carton, p.base_price_p FROM container_items i
            JOIN products p ON p.id=i.product_id WHERE i.container_id=? ORDER BY i.id""", (cid,)))
     for i in c["items"]:                                   # rows saved before foreign currency existed
         i["goods_p"] = i["qty"] * i["unit_cost_p"] if i["goods_p"] is None else i["goods_p"]
@@ -223,10 +233,10 @@ def get(conn, cid):
     calc = compute(c["items"], c["costs"] + c["expenses"], c["alloc_basis"])
     for i, ln in zip(c["items"], calc["lines"]):
         i.update(ln)
-    c.update({k: calc[k] for k in ("goods_p", "extra_p", "landed_p", "units", "uplift_pct", "revenue_p")})
+    c.update({k: calc[k] for k in ("goods_p", "extra_p", "ship_p", "other_p", "landed_p", "units", "uplift_pct", "revenue_p")})
     c["late_expenses"], c["late_p"] = late, sum(x["amount_p"] for x in late)
     c["profit_p"] = calc["profit_p"] - c["late_p"]
-    c["margin_pct"] = _pct(c["profit_p"], c["revenue_p"])
+    c["margin_pct"], c["markup_pct"] = _pct(c["profit_p"], c["revenue_p"]), _pct(c["profit_p"], c["landed_p"] + c["late_p"])
     c["fx"] = {r["currency"]: {"rate": r["rate"], "source": r["source"], "rate_date": r["rate_date"]} for r in conn.execute("SELECT * FROM container_fx WHERE container_id=?", (cid,))}
     p = one(conn.execute("SELECT COUNT(*) AS n, COALESCE(SUM(cost_p),0) AS p FROM expenses WHERE container_id=? AND status='pending'", (cid,)))
     c["pending_expenses"], c["pending_expenses_p"] = p["n"], p["p"]
@@ -250,15 +260,15 @@ def sheet(conn, cid):
     """The whole calculation as an Excel sheet."""
     c = get(conn, cid)
     cur = c["goods_currency"]
-    head = ["SKU", "Product", "Qty", "Unit cost %s" % cur, "Unit cost GBP", "Goods GBP", "Added costs GBP", "Added %", "Landed total GBP", "Landed unit GBP", "Selling price GBP", "Revenue GBP", "Net profit GBP", "Margin %"]
+    head = ["SKU", "Product", "Qty", "Unit cost %s" % cur, "Unit cost GBP", "Goods GBP", "Shipping GBP", "Other costs GBP", "Added %", "Landed total GBP", "Landed unit GBP", "Selling price GBP", "Discount %", "Revenue GBP", "Net profit GBP", "Markup %", "Margin %"]
     g = lambda p: None if p is None else p / 100
-    body = [[i["sku"], i["name"], i["qty"], i["unit_cost_orig_m"] / 1000, g(i["unit_cost_p"]), g(i["goods_p"]), g(i["alloc_p"]), i["uplift_pct"], g(i["landed_total_p"]), g(i["landed_unit_p"]),
-             g(i["sell_price_p"]), g(i["revenue_p"]), g(i["profit_p"]), i["margin_pct"]] for i in c["items"]]
-    body.append(["", "TOTAL", c["units"], None, None, g(c["goods_p"]), g(c["extra_p"]), c["uplift_pct"], g(c["landed_p"]), None, None, g(c["revenue_p"]), g(c["profit_p"] + c["late_p"]), None])
+    body = [[i["sku"], i["name"], i["qty"], i["unit_cost_orig_m"] / 1000, g(i["unit_cost_p"]), g(i["goods_p"]), g(i["ship_p"]), g(i["other_p"]), i["uplift_pct"], g(i["landed_total_p"]), g(i["landed_unit_p"]),
+             g(i["sell_price_p"]), i["sell_disc_bp"] / 100, g(i["revenue_p"]), g(i["profit_p"]), i["markup_pct"], i["margin_pct"]] for i in c["items"]]
+    body.append(["", "TOTAL", c["units"], None, None, g(c["goods_p"]), g(c["ship_p"]), g(c["other_p"]), c["uplift_pct"], g(c["landed_p"]), None, None, None, g(c["revenue_p"]), g(c["profit_p"] + c["late_p"]), None, None])
     costs = [[x["kind"], x.get("note") or "", x.get("expense_code") or "", x["currency"], x["amount_orig_m"] / 1000, g(x["amount_p"])] for x in c["costs"] + c["expenses"] + c["late_expenses"]]
     fxr = [["Exchange rate (GBP for 1 %s)" % k, v["rate"], v["source"], v["rate_date"] or ""] for k, v in c["fx"].items()]
     return c["code"], write_xlsx([
-        {"name": "Products", "rows": [[(x, HEADER) for x in head]] + body, "widths": [10, 36, 8, 12, 12, 12, 13, 9, 14, 13, 14, 13, 13, 10], "header": True},
+        {"name": "Products", "rows": [[(x, HEADER) for x in head]] + body, "widths": [10, 36, 8, 12, 12, 12, 13, 13, 9, 14, 13, 14, 10, 13, 13, 10, 10], "header": True},
         {"name": "Costs", "rows": [[(x, HEADER) for x in ("Type", "Note", "Expense", "Currency", "Amount", "Amount GBP")]] + costs + [[]] + fxr, "widths": [30, 30, 12, 12, 14, 14]}])
 
 

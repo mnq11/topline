@@ -16,7 +16,7 @@ export default async function (view, params, ctx) {
   ctx.setTitle(t('nav.offers'));
   const list = (await api.get('/offers')).items;
   if (!seller && list.length === 1) return detail(view, list[0].id, ctx, false);
-  view.append(h('div', { class: 'stack' }, seller ? h('div', { class: 'row between' }, h('div', { class: 'muted' }, t(role === 'admin' ? 'of.helpAdmin' : 'of.helpDist')), btn(t('of.new'), { kind: 'primary', icon: 'plus', onclick: () => ctx.nav('offers/new') })) : null,
+  view.append(h('div', { class: 'stack' }, seller ? h('div', { class: 'row between' }, h('div', { class: 'muted' }, t(role === 'admin' ? 'of.helpAdmin' : 'of.helpDist')), h('div', { class: 'row' }, btn(t('of.fullCatalogue'), { icon: 'catalog', onclick: () => ctx.nav('catalog?export=1') }), btn(t('of.new'), { kind: 'primary', icon: 'plus', onclick: () => ctx.nav('offers/new') }))) : null,
     list.length ? h('div', { class: 'offers' }, list.map(o => h('a', { class: 'card stack', href: '#/offers/' + o.id, style: { color: 'inherit' } },
       h('div', { class: 'row between' }, h('b', { dir: 'auto', style: { fontSize: '17px' } }, o.title), pill(t('of.s_' + o.state), TONE[o.state])), pstack(o.thumb_skus, o.n_items, 6),
       h('div', { class: 'muted small' }, `${fmtDate(o.valid_from)} – ${fmtDate(o.valid_to)}`, seller ? ' · ' + (o.owner_role === 'admin' ? t('of.company') : o.owner_name) : '', seller && o.n_sent ? ' · ' + t('of.sentN', { n: o.n_sent }) : '')))) : h('div', { class: 'card' }, empty('🏷️', t('of.none')))));
@@ -40,7 +40,7 @@ async function detail(view, id, ctx, seller) {
       return h('div', { class: 'prod' }, h('div', { class: 'img' }, i.image ? h('img', { src: i.image, alt: '', loading: 'lazy' }) : '📦', i.off_pct ? h('span', { class: 'flag', dir: 'ltr' }, pill(`-${i.off_pct}%`, 'bad')) : null),
         h('div', { class: 'body' }, h('div', { class: 'name' }, i.name), h('div', { class: 'price' }, money(i.price_p), ' ', i.off_pct ? h('small', {}, h('s', {}, money(i.normal_p))) : null), i.min_qty > 1 ? h('div', { class: 'muted small' }, t('of.from', { n: i.min_qty })) : null,
           dist && i.own_p != null ? h('div', { class: 'muted small' }, t('of.yourProfit') + ': ' + money(Math.max(i.price_p - i.own_p, 0))) : null,
-          p ? h('div', { class: 'foot' }, badge('avail', p.availability)) : null, p && o.state === 'active' ? stepper(p) : null));
+          p ? h('div', { class: 'foot' }, badge('avail', p.availability)) : null, p && o.state === 'active' ? stepper(p, (n, before) => { if (n && !before) toast(t('cart.added', { name: p.name, n }), 'ok', { label: t('cart.open'), onclick: () => ctx.nav('cart') }); }, { addButton: true }) : null));
     })) : h('div', { class: 'card' }, empty('🏷️', t('of.noItems')))));
 }
 

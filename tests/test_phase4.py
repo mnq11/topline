@@ -18,7 +18,7 @@ os.environ["TOPLINE_PBKDF2"] = "1000"
 os.environ["TOPLINE_QUIET"] = "1"
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server"))
 
-import accounting, app, billing, catalog, containers, db, expenses, exports, fx, integrations, inventory, linecalc, orders, receivables, seed  # noqa: E402,E401
+import accounting, app, billing, catalog, catalogue_html, containers, db, expenses, exports, fx, integrations, inventory, linecalc, orders, receivables, seed  # noqa: E402,E401
 from db import ApiError  # noqa: E402
 
 JPG = b"\xff\xd8\xff\xe0" + b"photo" * 20
@@ -217,7 +217,8 @@ class TestDistributorProducts(Base):
         self.err("below_own_price", put, self.d1, self.c1["id"], 899)
         self.assertEqual(put(self.d1, self.c1["id"], 950)["updated"], 1)
         self.assertEqual(self.order([{"product_id": self.p, "qty": 2}], self.d1)["items"][0]["unit_price_p"], 950)
-        self.assertEqual(self.order([{"product_id": self.p, "qty": 50}], self.d1)["items"][0]["unit_price_p"], 850)       # the admin's quantity price survived
+        self.assertEqual(self.order([{"product_id": self.p, "qty": 50}])["items"][0]["unit_price_p"], 850)       # the admin's quantity price survived
+        self.err("sale_below_own", self.order, [{"product_id": self.p, "qty": 50}], self.d1)                      # but a distributor who pays 900 cannot sell at it
         put(self.d1, self.c1["id"], None)
         self.assertEqual(self.order([{"product_id": self.p, "qty": 2}], self.d1)["items"][0]["unit_price_p"], 1000)
 
@@ -391,14 +392,14 @@ class TestCatalogue(Base):
         prods, cats, st = catalog.list_products(self.conn, self.admin), catalog.categories(self.conn), db.get_settings(self.conn)
         for cols in (3, 4):
             for breaks in (True, False):
-                html = exports.catalog_html(prods, cats, st, {"name": "X"}, cols, breaks)
+                html = catalogue_html.catalog_html(prods, cats, st, {"name": "X"}, cols, breaks)
                 self.assertEqual(html.count("<div class='sq'>"), len(prods))
                 sheets = html.split("<section class='sheet'>")[1:]
                 self.assertTrue(all(s.count("<div class='sq'>") <= cols * (3 if cols == 3 else 4) for s in sheets))
                 self.assertEqual(max(s.count("<div class='sq'>") for s in sheets), 9 if cols == 3 else 16)
                 if breaks:
                     self.assertTrue(all(s.count("<div class='sec'>") == 1 for s in sheets))
-        self.assertLess(exports.catalog_html(prods, cats, st, {"name": "X"}, 3, False).count("<section"), exports.catalog_html(prods, cats, st, {"name": "X"}, 3, True).count("<section"))
+        self.assertLess(catalogue_html.catalog_html(prods, cats, st, {"name": "X"}, 3, False).count("<section"), catalogue_html.catalog_html(prods, cats, st, {"name": "X"}, 3, True).count("<section"))
         self.assertNotIn(prods[0]["sku"] + "<", html)
 
 

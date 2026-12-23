@@ -1,9 +1,9 @@
 // Costing: containers with landed cost (list, editor) and the margins report.
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
-import { h, btn, svg, money, poundsToPence, penceToPounds, pill, table, toast, confirmBox, fmtDate, empty, clear, spinner, prodCell, withPreview } from '../ui.js';
+import { h, btn, svg, modal, money, poundsToPence, penceToPounds, pill, table, toast, confirmBox, fmtDate, empty, clear, spinner, prodCell, withPreview } from '../ui.js';
 
-const KINDS = ['freight', 'duty', 'clearance', 'insurance', 'port', 'transport', 'other'];
+const KINDS = ['clearance', 'duty', 'loading', 'port', 'transport', 'storage', 'insurance', 'other'];      // freight has its own section
 const FLAG_TONE = { ok: 'ok', low: 'warn', below_cost: 'bad', no_cost: '' };
 
 export default async function (view, params, ctx) {
@@ -58,6 +58,7 @@ export default async function (view, params, ctx) {
         { label: t('inv.product'), render: p => prodCell(p.sku, p.name, null, { size: 'sm', bold: false }) },
         { label: t('co.cost'), render: p => p.cost_p == null ? '—' : money(p.cost_p), align: 'end' },
         { label: t('co.price'), render: p => money(p.base_price_p), align: 'end' },
+        { label: t('co.markup'), render: p => p.cost_p ? pct(Math.round((p.base_price_p - p.cost_p) * 1000 / p.cost_p) / 10) : '—', align: 'end' },
         { label: t('co.mCustomer'), render: p => pct(p.margin_pct), align: 'end' },
         { label: t('co.dprice'), render: p => p.dist_price_p == null ? '—' : money(p.dist_price_p), align: 'end' },
         { label: t('co.mDist'), render: p => pct(p.dist_margin_pct), align: 'end' },
@@ -129,7 +130,7 @@ async function editor(view, id, ctx) {
   }
   let fxWarned = false;
 
-  const lineBox = h('div', { class: 'stack' }), costBox = h('div', { class: 'stack' });
+  const lineBox = h('div', { class: 'stack' }), costBox = h('div', { class: 'stack' }), shipBox = h('div', { class: 'stack' });
   const lines = [], costs = [];
   const totals = h('div', { class: 'sum num' });
 
@@ -142,31 +143,33 @@ async function editor(view, id, ctx) {
       q: h('input', { type: 'number', min: 1, dir: 'ltr', value: it ? it.qty : '', disabled: locked }),
       u: h('input', { inputmode: 'decimal', dir: 'ltr', value: it ? fromM(it.unit_cost_orig_m) : '', disabled: locked }), uLabel: h('span', {}, unitLabel()),
       s: h('input', { inputmode: 'decimal', dir: 'ltr', value: it ? penceToPounds(it.sell_price_p) : '', disabled: locked }),
+      d: h('input', { inputmode: 'decimal', dir: 'ltr', placeholder: '0', value: it?.sell_disc_bp ? String(it.sell_disc_bp / 100) : '', disabled: locked }),
       b: h('input', { dir: 'ltr', value: it?.batch_no || '', disabled: locked }),
       x: h('input', { type: 'date', dir: 'ltr', value: it?.expiry_date || '', disabled: locked }),
       out: h('div', { class: 'muted small row', style: { gap: '4px 18px' } }),
     };
     const row = h('div', { class: 'card stack', style: { padding: '12px', gap: '8px' } },
       h('div', { class: 'row between' }, h('label', { class: 'f grow' }, t('inv.product'), withPreview(e.p)), del(lines, e, () => row)),
-      h('div', { class: 'grid g5' }, h('label', { class: 'f' }, t('ord.qty'), e.q), h('label', { class: 'f' }, e.uLabel, e.u), h('label', { class: 'f' }, t('co.sell'), e.s),
+      h('div', { class: 'grid g5 g6' }, h('label', { class: 'f' }, t('ord.qty'), e.q), h('label', { class: 'f' }, e.uLabel, e.u), h('label', { class: 'f' }, t('co.sell'), e.s), h('label', { class: 'f' }, t('co.sellDisc'), e.d),
         h('label', { class: 'f' }, t('co.batch'), e.b), h('label', { class: 'f' }, t('co.expiry'), e.x)), e.out);
     e.p.addEventListener('change', () => { const x = byLabel.get(e.p.value); if (x && !e.s.value && x.base_price_p) e.s.value = penceToPounds(x.base_price_p); });
-    for (const el of [e.p, e.q, e.u, e.s]) el.addEventListener('change', calc);
+    for (const el of [e.p, e.q, e.u, e.s, e.d]) el.addEventListener('change', calc);
+    e.setPrice = p => { e.s.value = penceToPounds(p); calc(); };
     lines.push(e); lineBox.append(row);
   }
 
-  function addCost(cs) {
+  function addCost(cs, ship = cs?.kind === 'freight') {
     const e = {
-      k: h('select', { disabled: locked }, KINDS.map(k => h('option', { value: k }, t('co.kind_' + k)))),
+      k: ship ? { value: 'freight' } : h('select', { disabled: locked }, KINDS.map(k => h('option', { value: k }, t('co.kind_' + k)))),
       a: h('input', { inputmode: 'decimal', dir: 'ltr', value: cs ? fromM(cs.amount_orig_m) : '', disabled: locked }),
       cur: curSel(cs?.currency || goodsCur.value), gbp: h('div', { class: 'num small muted gbp' }, cs ? money(cs.amount_p) : ''),
       n: h('input', { value: cs?.note || '', disabled: locked }),
     };
-    if (cs) e.k.value = cs.kind;
-    const row = h('div', { class: 'costRow' },
-      h('label', { class: 'f' }, t('common.type'), e.k), h('label', { class: 'f' }, t('co.amountCur'), e.a), h('label', { class: 'f' }, t('ex.currency'), e.cur), e.gbp, h('label', { class: 'f' }, t('co.note'), e.n), del(costs, e, () => row));
+    if (cs && !ship) e.k.value = cs.kind;
+    const row = h('div', { class: 'costRow' + (ship ? ' ship' : '') },
+      ship ? null : h('label', { class: 'f' }, t('common.type'), e.k), h('label', { class: 'f' }, t('co.amountCur'), e.a), h('label', { class: 'f' }, t('ex.currency'), e.cur), e.gbp, h('label', { class: 'f' }, t('co.note'), e.n), del(costs, e, () => row));
     e.a.addEventListener('change', () => needRates()); e.cur.addEventListener('change', () => needRates());
-    costs.push(e); costBox.append(row);
+    costs.push(e); (ship ? shipBox : costBox).append(row);
   }
 
   // Read the form; returns {error} or the payload. Empty rows are ignored.
@@ -174,9 +177,9 @@ async function editor(view, id, ctx) {
     const items = [];
     for (const e of lines) {
       if (!e.p.value && !e.q.value && !e.u.value) continue;
-      const s = byLabel.get(e.p.value), q = +e.q.value, u = e.u.value === '' ? 0 : toM(e.u.value), sell = e.s.value.trim() === '' ? null : poundsToPence(e.s.value);
-      if (!s || !(q > 0) || !(u >= 0) || !(sell === null || sell >= 0)) return { error: t('co.badLine') };
-      items.push({ product_id: s.id, qty: q, unit_cost_orig_m: u, sell_price_p: sell, batch_no: e.b.value.trim() || null, expiry_date: e.x.value || null });
+      const s = byLabel.get(e.p.value), q = +e.q.value, u = e.u.value === '' ? 0 : toM(e.u.value), sell = e.s.value.trim() === '' ? null : poundsToPence(e.s.value), disc = e.d.value.trim() === '' ? 0 : Math.round(parseFloat(e.d.value.replace(',', '.')) * 100);
+      if (!s || !(q > 0) || !(u >= 0) || !(sell === null || sell >= 0) || !(disc >= 0 && disc <= 10000)) return { error: t('co.badLine') };
+      items.push({ product_id: s.id, qty: q, unit_cost_orig_m: u, sell_price_p: sell, sell_disc_bp: disc, batch_no: e.b.value.trim() || null, expiry_date: e.x.value || null });
     }
     const cs = [];
     for (const e of costs) {
@@ -194,19 +197,44 @@ async function editor(view, id, ctx) {
     used_.forEach((e, i) => {
       const l = r.lines[i]; if (!l) return;
       const kv = (k, v, tone) => h('div', { class: 'cell ' + (tone || '') }, h('span', {}, k), h('b', { dir: 'ltr' }, v));
-      clear(e.out).append(goodsCur.value !== 'GBP' ? kv(t('co.unitGbp'), money(l.unit_cost_p)) : null, kv(t('co.goods'), money(l.goods_p)), kv(t('co.share'), money(l.alloc_p) + (l.uplift_pct != null ? ` (+${l.uplift_pct}%)` : '')),
-        kv(t('co.landedUnit'), money(l.landed_unit_p), 'key'), l.profit_unit_p != null ? kv(t('co.profitUnit'), money(l.profit_unit_p), l.profit_unit_p < 0 ? 'bad' : 'ok') : null,
-        l.profit_p != null ? kv(t('co.netProfit'), `${money(l.profit_p)} (${pct(l.margin_pct)})`, l.profit_p < 0 ? 'bad' : 'ok') : null);
+      clear(e.out).append(goodsCur.value !== 'GBP' ? kv(t('co.unitGbp'), money(l.unit_cost_p)) : null, kv(t('co.goods'), money(l.goods_p)), kv(t('co.shipShare'), `${money(l.ship_p)} (${money(l.ship_unit_p)} / ${t('co.unit')})`), kv(t('co.otherShare'), money(l.other_p)), l.uplift_pct != null ? kv(t('co.uplift'), `+${l.uplift_pct}%`) : null, kv(t('co.landed'), money(l.landed_total_p)),
+        kv(t('co.landedUnit'), money(l.landed_unit_p), 'key'), (() => { const n = byLabel.get(e.p.value)?.units_per_carton || c?.items[i]?.units_per_carton; return n > 1 ? kv(t('co.perPiece'), money(l.landed_unit_p / n)) : null; })(), l.sell_disc_bp ? kv(t('co.sellNet'), money(l.sell_net_p)) : null, l.markup_pct != null ? kv(t('co.markup'), pct(l.markup_pct), l.markup_pct < 0 ? 'bad' : '') : null, l.margin_pct != null ? kv(t('co.margin'), pct(l.margin_pct), l.margin_pct < 0 ? 'bad' : '') : null, l.profit_unit_p != null ? kv(t('co.profitUnit'), money(l.profit_unit_p), l.profit_unit_p < 0 ? 'bad' : 'ok') : null,
+        l.profit_p != null ? kv(t('co.netProfit'), money(l.profit_p), l.profit_p < 0 ? 'bad' : 'ok') : null, l.profit_p < 0 ? h('div', { class: 'cell bad' }, t('co.belowCost', { price: money(l.landed_unit_p) })) : null,
+        locked ? null : btn(t('co.suggest'), { small: true, onclick: () => suggest(e, l) }));
     });
     const late = c?.late_p || 0, profit = r.profit_p - late;
     const line = (k, v, cls) => h('div', { class: cls || '' }, h('span', {}, k), h('span', {}, v));
-    clear(totals).append(line(t('co.units'), r.units), line(t('co.goods'), money(r.goods_p)), line(t('co.extra') + (r.uplift_pct != null ? ` (+${r.uplift_pct}%)` : ''), money(r.extra_p)), line(t('co.landed'), money(r.landed_p), 'grand'),
-      line(t('co.revenueExp'), money(r.revenue_p)), late ? line(t('co.late'), '−' + money(late)) : null, line(t('co.netProfit'), h('b', { style: { color: profit < 0 ? 'var(--bad)' : 'var(--ok)' } }, `${money(profit)} · ${pct(r.revenue_p ? Math.round(profit * 1000 / r.revenue_p) / 10 : null)}`), 'grand'));
+    clear(totals).append(line(t('co.units'), r.units), line(t('co.goods'), money(r.goods_p)), line(t('co.shipTotal'), money(r.ship_p)), line(t('co.otherTotal'), money(r.other_p)), r.uplift_pct != null ? line(t('co.upliftTotal'), `+${r.uplift_pct}%`) : null, line(t('co.landed'), money(r.landed_p), 'grand'),
+      line(t('co.revenueExp'), money(r.revenue_p)), late ? line(t('co.late'), '−' + money(late)) : null, line(t('co.netProfit'), h('b', { style: { color: profit < 0 ? 'var(--bad)' : 'var(--ok)' } }, `${money(profit)} · ${pct(r.revenue_p ? Math.round(profit * 1000 / r.revenue_p) / 10 : null)}`), 'grand'), r.landed_p ? line(t('co.markup'), pct(Math.round(profit * 1000 / (r.landed_p + late)) / 10)) : null);
   }
+
+  // price from a wanted markup or margin, or matched to a competitor
+  function suggest(e, l) {
+    const mk = h('input', { inputmode: 'decimal', dir: 'ltr', placeholder: '25' }), mg = h('input', { inputmode: 'decimal', dir: 'ltr', placeholder: '20' }), out = h('b', { class: 'num', style: { fontSize: '20px' } }, '—'), info = h('div', { class: 'muted small' });
+    const comp = h('input', { inputmode: 'decimal', dir: 'ltr', placeholder: '0.00' }); let price = null;
+    const cost = l.landed_total_p / Math.max(1, +e.q.value), k = 1 - (l.sell_disc_bp || 0) / 10000;
+    const set = v => { price = v > 0 && Number.isFinite(v) ? Math.ceil(v / k / 5) * 5 : null; out.textContent = price ? money(price) : '—'; const net = price * k; info.textContent = price ? `${t('co.profitUnit')}: ${money(Math.round(net - cost))} · ${t('co.markup')}: ${pct(Math.round((net - cost) * 1000 / cost) / 10)} · ${t('co.margin')}: ${pct(Math.round((net - cost) * 1000 / net) / 10)}` : ''; };
+    mk.addEventListener('input', () => { mg.value = comp.value = ''; set(cost * (1 + parseFloat(mk.value) / 100)); });
+    mg.addEventListener('input', () => { mk.value = comp.value = ''; const m = parseFloat(mg.value); set(m < 100 ? cost / (1 - m / 100) : 0); });
+    comp.addEventListener('input', () => { mk.value = mg.value = ''; set(poundsToPence(comp.value) * k); });
+    modal({ title: t('co.suggest') + ' — ' + e.p.value, body: h('div', { class: 'stack' }, h('div', { class: 'muted' }, t('co.landedUnit') + ': ' + money(l.landed_unit_p)),
+      h('div', { class: 'grid g3' }, h('label', { class: 'f' }, t('co.wantMarkup'), mk), h('label', { class: 'f' }, t('co.wantMargin'), mg), h('label', { class: 'f' }, t('co.competitor') + ' £', comp)), h('div', { class: 'row between' }, t('co.sell'), out), info),
+      footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('co.usePrice'), { kind: 'primary', onclick: () => { if (price) e.setPrice(price); close(); } })] });
+  }
+
+  // approved expenses that belong to no shipment yet
+  async function linkExpense() {
+    const list = (await api.get('/expenses?status=approved')).items.filter(x => !x.container_id && !x.export_id);
+    const m = modal({ title: t('co.linkExp'), wide: true, body: list.length ? table([{ label: t('ord.code'), render: x => h('b', {}, x.code) }, { label: t('common.date'), render: x => fmtDate(x.expense_date) }, { label: t('ex.vendor'), render: x => x.vendor }, { label: t('ex.category'), render: x => t('ex.cat_' + x.category) },
+      { label: t('ex.net'), render: x => money(x.cost_p), align: 'end' }, { label: '', render: x => btn(t('co.linkBtn'), { small: true, kind: 'primary', onclick: async () => { try { if (!await keep()) return; await api.post(`/expenses/${x.id}/link`, { container_id: +id }); toast(t('co.linked', { code: x.code }), 'ok'); m.close(); ctx.reload(); } catch (e) { toast(errMsg(e), 'bad'); } } }) }], list) : empty('🧾', t('co.noFreeExp')) });
+  }
+  // the page is drawn again after linking, so what was typed is saved first
+  async function keep() { const pl = payload(); if (pl.error) { toast(pl.error, 'bad'); return false; } if (pl.items.length) await api.put('/admin/containers/' + id, pl); return true; }
+  const unlink = async (ev, x) => { ev.preventDefault(); ev.stopPropagation(); try { if (!await keep()) return; await api.post(`/expenses/${x.expense_id}/link`, { container_id: null }); ctx.reload(); } catch (e) { toast(errMsg(e), 'bad'); } };
 
   let calcSeq = 0;
   async function calc() {
-    if (locked) return paint({ lines: c.items, units: c.units, goods_p: c.goods_p, extra_p: c.extra_p, landed_p: c.landed_p, uplift_pct: c.uplift_pct, revenue_p: c.revenue_p, profit_p: c.profit_p + c.late_p });
+    if (locked) return paint({ lines: c.items, units: c.units, goods_p: c.goods_p, extra_p: c.extra_p, ship_p: c.ship_p, other_p: c.other_p, landed_p: c.landed_p, uplift_pct: c.uplift_pct, revenue_p: c.revenue_p, profit_p: c.profit_p + c.late_p });
     const pl = payload();
     const seq = ++calcSeq;
     if (pl.error || !pl.items.length || used().some(k => !(parseFloat(fxState[k]?.rate) > 0))) { clear(totals); lines.forEach(e => clear(e.out)); return; }
@@ -252,15 +280,16 @@ async function editor(view, id, ctx) {
     } catch (e) { toast(errMsg(e), 'bad'); }
   }
   const exps = c ? [...c.expenses, ...c.late_expenses.map(x => Object.assign({ late: true }, x))] : [];
-  const expBox = !c ? null : h('div', { class: 'card stack' }, h('div', { class: 'row between' }, h('h2', {}, t('co.fromExpenses')), h('a', { class: 'btn sm', href: '#/expenses/new' }, svg('plus'), t('ex.new'))),
+  const expBox = !c ? null : h('div', { class: 'card stack' }, h('div', { class: 'row between' }, h('h2', {}, t('co.fromExpenses')), h('div', { class: 'row' }, locked ? null : btn(t('co.linkExp'), { small: true, icon: 'link', onclick: linkExpense }), h('a', { class: 'btn sm', href: '#/expenses/new' }, svg('plus'), t('ex.new')))),
     h('div', { class: 'muted small' }, t(locked ? 'co.fromExpensesLocked' : 'co.fromExpensesHelp')),
-    exps.map(x => h('a', { class: 'row between', href: '#/expenses/' + x.expense_id }, h('span', {}, h('b', {}, x.expense_code), ` · ${t('co.kind_' + x.kind)} · ${x.note || ''}`, x.late ? [' ', pill(t('co.lateTag'), 'warn')] : null), h('b', { class: 'num' }, money(x.amount_p)))),
+    exps.map(x => h('a', { class: 'row between', href: '#/expenses/' + x.expense_id }, h('span', {}, h('b', {}, x.expense_code), ` · ${t('co.kind_' + x.kind)} · ${x.note || ''}`, x.late ? [' ', pill(t('co.lateTag'), 'warn')] : null), h('span', { class: 'row' }, h('b', { class: 'num' }, money(x.amount_p)), locked ? null : btn(t('co.unlink'), { small: true, onclick: ev => unlink(ev, x) })))),
     !exps.length ? h('div', { class: 'muted' }, t('co.noExpenses')) : null,
     c.pending_expenses ? h('div', { class: 'notice warn' }, t('co.pendingExp', { n: c.pending_expenses, amount: money(c.pending_expenses_p) }), ' ', h('a', { href: '#/expenses?status=pending' }, t('nav.expenses'))) : null);
 
-  if (c) { c.items.forEach(addLine); c.costs.forEach(addCost); }
+  if (c) { c.items.forEach(x => addLine(x)); c.costs.forEach(x => addCost(x)); }
   if (!lines.length) { addLine(); addLine(); }
-  if (!costs.length && !locked) { addCost(); }
+  if (!costs.some(e => e.k.value === 'freight') && !locked) addCost(null, true);
+  if (!costs.some(e => e.k.value !== 'freight') && !locked) addCost();
 
   const dl = h('datalist', { id: 'cplist' }, products.map(s => h('option', { value: label(s) })));
   view.append(h('div', { class: 'stack' }, dl,
@@ -274,6 +303,7 @@ async function editor(view, id, ctx) {
       h('label', { class: 'f' }, t('ord.note'), note)),
     fxCard,
     h('div', { class: 'card stack' }, h('h2', {}, t('co.products')), lineBox, locked ? null : btn(t('co.addLine'), { small: true, icon: 'plus', onclick: () => addLine() })),
+    h('div', { class: 'card stack' }, h('h2', {}, t('co.shipping')), h('div', { class: 'muted small' }, t('co.shippingHelp')), shipBox, locked ? null : btn(t('co.addShip'), { small: true, icon: 'plus', onclick: () => addCost(null, true) })),
     h('div', { class: 'card stack' }, h('h2', {}, t('co.costs')), costBox, locked ? null : btn(t('co.addCost'), { small: true, icon: 'plus', onclick: () => addCost() })),
     expBox,
     h('div', { class: 'card' }, h('h2', {}, t('co.totals')), totals, h('div', { class: 'muted small', style: { marginTop: '8px' } }, t('co.profitNote'))),

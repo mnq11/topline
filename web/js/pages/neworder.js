@@ -1,7 +1,8 @@
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
-import { h, btn, money, pill, toast, debounce, empty, CAT_EMOJI, catName, clear, spinner, customerLabel, confirmBox, prodCell, pstack } from '../ui.js';
-import { saveCart, emptyCart } from '../cart.js';
+import { h, btn, money, pill, toast, debounce, empty, CAT_EMOJI, catName, clear, spinner, customerLabel, prodCell, pstack } from '../ui.js';
+import { saveCart } from '../cart.js';
+import { placeOrder } from '../placeorder.js';
 import { scanProducts } from '../scanner.js';
 import { discount, discountInput, chargesEditor, vatOf } from '../linecalc.js';
 
@@ -117,32 +118,15 @@ export default async function (view, params, ctx) {
       h('div', { class: 'grow' }),
       h('div', { class: 'num', style: { textAlign: 'end' } }, vatOn ? h('div', { class: 'muted small' }, t('ord.net'), ' ', money(s.net), ' + ', t('ord.vat'), ' ', money(s.vat)) : null,
         h('b', { style: { fontSize: '20px' } }, money(s.net + s.vat))),
-      btn(t('ord.placeInvoice'), { icon: 'invoices', disabled: !s.lines || !s.held || busy, onclick: () => place(false, true) }),
+      btn(t('ord.placeInvoice'), { icon: 'invoices', disabled: !s.lines || !s.held || busy, onclick: () => place(true) }),
       btn(t('ord.place'), { kind: 'primary', icon: 'check', disabled: !s.lines || busy, onclick: () => place(false) })].filter(Boolean));
   }
 
-  async function place(override = false, invoice = false) {
-    if (busy) return; busy = true; summary();
-    try {
-      cart.key = cart.key || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-      const items = Object.entries(cart.items).map(([id, q]) => ({ product_id: +id, qty: q, disc_kind: cart.disc[id]?.kind, disc_value: cart.disc[id]?.value }));
-      const chg = charges.get();
-      if (!chg || items.some(i => Number.isNaN(i.disc_value) || (i.disc_kind && i.disc_value == null))) { busy = false; summary(); return toast(t('err.invalid_amount'), 'bad'); }
-      const r = await api.post('/reservations', { customer_id: +cart.customerId, items, charges: chg, note: note.value, override_credit: override, request_id: cart.requestId || undefined }, { 'Idempotency-Key': cart.key });
-      const held = r.order.items.reduce((a, i) => a + i.qty_reserved, 0), wait = r.order.backorders.reduce((a, b) => a + b.qty_needed, 0);
-      emptyCart(); note.value = '';
-      toast(wait ? t('ord.placedPartial', { code: r.order.code, held, wait }) : t('ord.placed', { code: r.order.code, held, days: S.settings.reservation_hold_days }), 'ok');
-      ctx.refreshBadge();
-      if (invoice) { try { const inv = await api.post(`/reservations/${r.order.id}/convert-to-invoice`); return ctx.nav('invoices/' + inv.invoice_id); } catch (e) { toast(errMsg(e), 'bad'); } }
-      ctx.nav('orders/' + r.order.id);
-    } catch (e) {
-      busy = false; summary();
-      if (['credit_limit_exceeded', 'credit_hold'].includes(e.code) && S.user.role === 'admin') {
-        if (await confirmBox(errMsg(e) + ' — ' + t('cr.overrideAsk'), { danger: true, okLabel: t('cr.override') })) { cart.key = null; return place(true, invoice); }
-        return;
-      }
-      toast(errMsg(e), 'bad');
-    }
+  async function place(invoice = false) {
+    if (busy) return;
+    if (!charges.get()) return toast(t('err.invalid_amount'), 'bad');
+    cart.charges = charges.get(); busy = true; summary();
+    if (!await placeOrder(ctx, { note: note.value, invoice })) { busy = false; summary(); }
   }
 
   function scan() {

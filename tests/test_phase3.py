@@ -540,7 +540,7 @@ class TestReceivables(Base):
         billing.record_payment(self.conn, self.ac, inv["id"], 1000, "bank_transfer", "p1")
         billing.create_credit_note(self.conn, self.ac, inv["id"], [{"invoice_item_id": item["id"], "qty": 1}], "returned")
         st = receivables.statement(self.conn, self.ac, self.c1["id"])
-        kinds = [l["type"] for l in st["lines"] if l["ref"] == inv["code"] or l["type"] == "credit_note"]
+        kinds = [l["type"] for l in st["lines"] if l["invoice"] == inv["code"]]
         self.assertEqual(sorted(kinds), ["credit_note", "invoice", "payment"])
         cur = self.conn.execute("SELECT total_p-credited_p-paid_p FROM invoices WHERE id=?", (inv["id"],)).fetchone()[0]
         self.assertEqual(st["closing_p"], sum(i[0] for i in self.conn.execute("SELECT total_p-credited_p-paid_p FROM invoices WHERE customer_account_id=?", (self.c1["id"],))))

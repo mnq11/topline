@@ -270,16 +270,20 @@ def edit_description(conn, actor, product_id, data):
     return {"id": product_id, "changed": sorted(changed)}
 
 
-def _own_customers(conn, actor):
+def _own_customers(conn, actor, distributors=False):
+    if distributors:
+        if actor["role"] != "admin":
+            raise ApiError(403, "forbidden", "Only the administrator sets distributor prices")
+        return rows(conn.execute("SELECT * FROM accounts WHERE role='distributor' AND status<>'suspended' ORDER BY COALESCE(business_name,name)"))
     where, args = ("", []) if actor["role"] == "admin" else (" AND created_by_id=?", [actor["id"]])
     return rows(conn.execute("SELECT * FROM accounts WHERE role='customer' AND status<>'suspended' AND email NOT LIKE 'walkin@%'" + where + " ORDER BY COALESCE(business_name,name)", args))
 
 
-def customer_prices(conn, actor, product_id):
+def customer_prices(conn, actor, product_id, distributors=False):
     """The price each of the actor's customers pays for one product, and the special price set for them (if any)."""
     p = _visible_product(conn, actor, product_id)
     out = []
-    for cu in _own_customers(conn, actor):
+    for cu in _own_customers(conn, actor, distributors):
         rules = active_rules(conn, cu).get(product_id, [])
         own = [r for r in rules if r["account_id"]]
         plain = [r for r in own if r["min_qty"] == 1 and not r["valid_from"] and not r["valid_to"]]
@@ -290,13 +294,13 @@ def customer_prices(conn, actor, product_id):
     return {"product": {k: p[k] for k in ("id", "sku", "sale_unit") + DESCRIPTIVE}, "floor_p": floor, "customers": out}
 
 
-def set_customer_prices(conn, actor, product_id, prices):
+def set_customer_prices(conn, actor, product_id, prices, distributors=False):
     """prices: [{account_id, unit_price_p | null}]. Only the simple standing price of each listed customer is replaced; dated offers and
     quantity prices set by the administrator stay. A distributor cannot price below what the distributor pays."""
     if not isinstance(prices, list) or not all(isinstance(x, dict) for x in prices):
         raise ApiError(400, "invalid_rule", "prices must be a list")
     with tx(conn):
-        cur = customer_prices(conn, actor, product_id)
+        cur = customer_prices(conn, actor, product_id, distributors)
         mine = {c["id"]: c for c in cur["customers"]}
         n = 0
         for x in prices:
@@ -318,4 +322,13 @@ def set_customer_prices(conn, actor, product_id, prices):
                 conn.execute("INSERT INTO price_rules(product_id,account_id,min_qty,unit_price_p,created_at) VALUES(?,?,1,?,?)", (product_id, c["id"], v, now_iso()))
             log_event(conn, actor["id"], "product.customer_price", "product", product_id, customer=c["id"], before_p=c["price_p"], after_p=v)
             n += 1
-    return dict(customer_prices(conn, actor, product_id), updated=n)
+    out = dict(customer_prices(conn, actor, product_id, distributors), updated=n)
+    if distributors and n:                 # customers who now pay less than their distributor does: the distributor cannot invoice them until this is corrected
+        base = conn.execute("SELECT base_price_p FROM products WHERE id=?", (product_id,)).fetchone()[0]
+        low = []
+        for d in out["customers"]:
+            for cu in rows(conn.execute("SELECT * FROM accounts WHERE role='customer' AND status='active' AND created_by_id=?", (d["id"],))):
+                if effective_price(base, active_rules(conn, cu, offers=False).get(product_id, []), 1)["unit_price_p"] < d["effective_p"]:
+                    low.append(cu["business_name"] or cu["name"])
+        out["below"] = low
+    return out

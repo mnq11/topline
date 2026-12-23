@@ -16,7 +16,7 @@ from xlsxio import HEADER, write_xlsx
 
 # expense type -> container cost type (the ledger account per type is in accounting.EXPENSE_CODES)
 CATEGORIES = {"freight": "freight", "clearance": "clearance", "duty": "duty", "insurance": "insurance", "port": "port", "transport": "transport", "fuel": "transport",
-              "rent": "other", "utilities": "other", "office": "other", "packaging": "other", "bank": "other", "travel": "other", "other": "other"}
+              "rent": "other", "utilities": "other", "office": "other", "packaging": "other", "loading": "loading", "storage": "storage", "purchases": "other", "bank": "other", "travel": "other", "other": "other"}
 METHODS = ("bank_transfer", "cash", "card", "cheque", "other")
 MAGIC = (("image/jpeg", b"\xff\xd8\xff"), ("image/png", b"\x89PNG\r\n\x1a\n"), ("application/pdf", b"%PDF-"))
 MAX_FILE = 1_400_000
@@ -61,7 +61,7 @@ def _find_date(text):
 
 def _guess_category(low):
     for cat, words in (("freight", ("freight", "shipping line", "bill of lading", "ocean", "sea waybill")), ("clearance", ("customs clearance", "clearance", "customs agent")),
-                       ("duty", ("import duty", "hmrc", "c88")), ("port", ("port charges", "terminal handling", "demurrage", "quay")), ("fuel", ("diesel", "unleaded", "petrol", "litres", "pump")),
+                       ("duty", ("import duty", "hmrc", "c88")), ("port", ("port charges", "terminal handling", "demurrage", "quay")), ("loading", ("loading", "offloading", "forklift", "labour")), ("storage", ("storage", "warehousing")), ("fuel", ("diesel", "unleaded", "petrol", "litres", "pump")),
                        ("utilities", ("electricity", "kwh", "water bill", "broadband")), ("rent", ("rent ", "lease")), ("insurance", ("insurance", "policy no")),
                        ("transport", ("haulage", "courier", "parcel", "delivery service")), ("packaging", ("packaging", "pallet", "carton box")), ("office", ("stationery", "printer", "office"))):
         if any(w in low for w in words):
@@ -231,6 +231,29 @@ def approve(conn, actor, eid):
         if e["created_by_id"] != actor["id"]:
             notify_many(conn, [e["created_by_id"]], "expense_approved", {"code": e["code"], "vendor": e["vendor"], "total_p": e["total_p"]}, "#/expenses/%d" % eid)
         log_event(conn, actor["id"], "expense.approve", "expense", eid, total_p=e["total_p"])
+    return get(conn, eid)
+
+
+def link(conn, actor, eid, cid):
+    """Attach an approved expense to a container that is still open (cid=None detaches it). One expense belongs to one container, so it is never counted twice;
+    in the books its cost moves to the account of the goods on the way instead of being entered again."""
+    with tx(conn):
+        e = _row(conn, eid)
+        if e["status"] != "approved":
+            raise ApiError(409, "not_approved", "Only an approved expense can be linked")
+        if e["export_id"]:
+            raise ApiError(409, "expense_exported", "This expense was already exported")
+        if cid is not None and e["container_id"]:
+            raise ApiError(409, "expense_linked", "This expense already belongs to a container")
+        for c in filter(None, (cid, e["container_id"])):
+            r = conn.execute("SELECT status FROM containers WHERE id=?", (c,)).fetchone()
+            if not r:
+                raise ApiError(404, "container_not_found", "Container not found")
+            if r["status"] != "draft":
+                raise ApiError(409, "container_received", "This container is already received")
+        conn.execute("UPDATE expenses SET container_id=? WHERE id=?", (cid, eid))
+        events.emit("expense_moved", conn, eid)
+        log_event(conn, actor["id"], "expense.link", "expense", eid, container=cid, before=e["container_id"])
     return get(conn, eid)
 
 

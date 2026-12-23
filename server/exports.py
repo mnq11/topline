@@ -24,8 +24,8 @@ h3{margin:12px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.6px}.
 border-radius:10px;padding:1px 7px;margin:1px 3px 1px 0;font-size:11px}.num{text-align:right;white-space:nowrap}
 .tot td{border:0;padding:3px 8px}.tot .grand td{font-weight:700;font-size:15px;border-top:2px solid #0c773f;color:#024522}
 .foot{margin-top:26px;font-size:11px;color:#5b6660;border-top:1px solid #d6ddd9;padding-top:8px}
-.btn{position:fixed;top:10px;right:14px;background:#0c773f;color:#fff;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;font-family:inherit}
-@media print{body{background:#fff}.page{box-shadow:none;margin:0;padding:0 0 50px;max-width:none}.btn{display:none}}
+.tools{position:fixed;top:10px;right:14px;display:flex;gap:8px;z-index:9;flex-wrap:wrap;justify-content:flex-end}.btn{background:#0c773f;color:#fff;border:0;border-radius:8px;padding:11px 16px;cursor:pointer;font:600 14px/1.2 inherit;font-family:inherit;text-decoration:none}.btn[disabled]{opacity:.75}
+@media print{body{background:#fff}.page{box-shadow:none;margin:0;padding:0 0 50px;max-width:none}.btn,.tools{display:none!important}}
 """
 
 
@@ -55,82 +55,10 @@ def _head(title, st):
     logo = _logo_uri()
     mark = ("<img class='logo' src='%s' alt='Topline Trading &amp; Distribution'>" % logo) if logo else "<h1><span>TOP</span>LINE</h1>"
     return ("<!doctype html><html><head><meta charset='utf-8'><title>%s</title><link rel='icon' href='/media/brand/favicon.png'><style>%s</style></head><body>"
-            "<button class='btn' id='printbtn'>Print / Save PDF</button><script src='/js/print.js'></script><div class='page'>"
+            "<button class='btn' id='printbtn'>Print</button><script src='/js/print.js'></script><div class='page'>"
             "<div class='top'><div>%s<div class='muted'>%s</div></div>"
             "<div class='right muted'>%s<br>%s</div></div>") % (
         e(title), CSS, mark, e(st.get("company_name", "")), e(st.get("company_address", "")), e(st.get("company_phone", "")))
-
-
-CATALOG_CSS = """
-@page{size:A4;margin:0}
-body{background:#dfe5e1}
-.sheet{width:210mm;height:297mm;margin:16px auto;background:#fff;box-shadow:0 2px 12px #0002;position:relative;overflow:hidden;padding:24mm 12mm 14mm;break-after:page;break-inside:avoid}
-.sheet:last-of-type{break-after:auto}
-.sheet .hd{position:absolute;top:0;left:0;right:0;height:18mm;padding:0 12mm;display:flex;align-items:center;justify-content:space-between;border-bottom:1.2mm solid #0c773f}
-.sheet .hd img{height:9mm}.sheet .hd .n{font-size:11px;color:#5b6660}
-.sheet .ft{position:absolute;bottom:0;left:0;right:0;height:10mm;padding:0 12mm;display:flex;align-items:center;justify-content:space-between;background:#024522;color:#fff;font-size:10px}
-.sec{height:11mm;display:flex;align-items:center;justify-content:space-between;color:#024522;font-size:19px;font-weight:800;border-left:1.6mm solid #03944b;padding-left:3mm;margin-bottom:3mm}
-.sec span{font-weight:600;font-size:16px;color:#0c773f}
-.pg{display:grid;gap:5mm;margin-bottom:5mm}.pg.c3{grid-template-columns:repeat(3,58.6mm)}.pg.c4{grid-template-columns:repeat(4,42.7mm)}
-.sq{border:1px solid #d6ddd9;border-radius:3mm;overflow:hidden;display:flex;flex-direction:column}
-.c3 .sq{height:76mm}.c4 .sq{height:57mm}
-.sq .ph{aspect-ratio:1/1;width:100%;background:#fff;display:flex;align-items:center;justify-content:center;flex:none;padding:3mm}
-.c3 .sq .ph{height:55mm;width:auto}.c4 .sq .ph{height:39mm;width:auto}
-.sq .ph img{width:100%;height:100%;object-fit:contain}
-.sq .tx{flex:1;border-top:1px solid #e3e8e5;background:#f6faf7;padding:1.5mm 3mm;display:flex;flex-direction:column;justify-content:center;gap:.6mm;min-height:0}
-.sq .nm{font-weight:700;font-size:12.5px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.c4 .sq .nm{font-size:10.5px}
-.sq .pr{font-weight:900;font-size:19px;color:#0c773f;line-height:1.1}.c4 .sq .pr{font-size:15px}
-.cv{display:flex;flex-direction:column;justify-content:center;gap:10mm;padding:0 22mm}
-.cv img{width:95mm}.cv .cover{margin:0}.cv .cover .t1,.cv .cover .t2{font-size:64px}.cv p{font-size:15px;margin:0}
-@media print{body{background:#fff}.sheet{margin:0;box-shadow:none}}
-"""
-
-
-def catalog_html(products, categories, st, target, cols=3, breaks=True):
-    """Printable A4 catalogue: a grid of square product pictures with the name and the price only.
-    breaks=True starts every category on a new page; False lets short categories share a page. Pages are laid out here in
-    millimetres (not left to the browser), so a card or a heading is never cut by a page edge."""
-    cols = 4 if cols == 4 else 3
-    card_h, gap, sec_h, room = (57, 5, 14, 259) if cols == 4 else (76, 5, 14, 259)          # room = 297 - 24 top - 14 bottom
-    by_cat = {}
-    for p in products:
-        by_cat.setdefault(p["category"], []).append(p)
-    pages, left = [], 0
-    for c in categories:
-        items = by_cat.get(c["slug"]) or []
-        rows_ = [items[i:i + cols] for i in range(0, len(items), cols)]
-        fresh = True
-        for row in rows_:
-            need = card_h + gap + (sec_h if fresh else 0)
-            if not pages or left < need - gap or (fresh and breaks and pages[-1]):
-                pages.append([])
-                left, need = room, card_h + gap + sec_h                # the heading is repeated on a continuation page
-                fresh = True
-            if fresh:
-                pages[-1].append((c, []))
-            pages[-1][-1][1].append(row)
-            left -= need
-            fresh = False
-    logo = _logo_uri()
-    mark = "<img src='%s' alt='Topline'>" % logo if logo else "<b>TOPLINE</b>"
-    vat = "Prices in GBP per sale unit, excluding VAT" if st.get("vat_registered") == "1" else "Prices in GBP per sale unit"
-    out = ["<!doctype html><html><head><meta charset='utf-8'><title>Topline catalogue</title><link rel='icon' href='/media/brand/favicon.png'><style>%s%s</style></head><body>"
-           "<button class='btn' id='printbtn'>Print / Save PDF</button><script src='/js/print.js'></script>" % (CSS, CATALOG_CSS)]
-    out.append("<section class='sheet cv'>%s<div class='cover'><div class='t1'>Product</div><div class='t2'>Catalogue</div></div>"
-               "<p>Prepared for <b>%s</b><br>%s</p><p class='muted'>%s. Availability upon request.<br>%s<br>%s</p></section>" % (
-                   mark, e(target.get("business_name") or target["name"]), today(), vat, e(st.get("company_address", "")), e(st.get("company_phone", ""))))
-    for n, blocks in enumerate(pages, 2):
-        out.append("<section class='sheet'><div class='hd'>%s<div class='n'>%s</div></div>" % (mark, e(blocks[0][0]["name_en"]) if len(blocks) == 1 else "Product catalogue"))
-        for c, rows_ in blocks:
-            out.append("<div class='sec'>%s<span dir='rtl' lang='ar'>%s</span></div><div class='pg c%d'>" % (e(c["name_en"]), e(c["name_ar"] or ""), cols))
-            for p in (x for r in rows_ for x in r):
-                img = "<img src='%s' alt=''>" % e(p["image"]) if p.get("image") else ""
-                out.append("<div class='sq'><div class='ph'>%s</div><div class='tx'><div class='nm'>%s</div><div class='pr'>%s</div></div></div>" % (img, e(p["name"]), money(p["unit_price_p"])))
-            out.append("</div>")
-        out.append("<div class='ft'><span>%s</span><span>%s</span><span>%d / %d</span></div></section>" % (e(st.get("company_phone", "")), vat, n, len(pages) + 1))
-    out.append("</body></html>")
-    return "".join(out)
 
 
 def catalog_csv(products):
@@ -161,6 +89,10 @@ def bank_html(st, reference=None):
         "<tr><td style='border:0;padding:2px 8px 2px 0;width:150px;color:#5b6660'>%s</td><td style='border:0;padding:2px 0'><b>%s</b></td></tr>" % (k, e(v)) for k, v in rows_ if v)
 
 
+def pay_method_html(st):
+    return "<p style='break-inside:avoid'><b>Payment method:</b> %s</p>" % e(st["inv_pay_method"]) if st.get("inv_pay_method") else ""
+
+
 def _lines_html(text):
     return "<br>".join(e(x) for x in str(text or "").splitlines())
 
@@ -170,9 +102,9 @@ def invoice_html(inv, st):
     out = [_head("Invoice " + inv["code"], st)]
     cust = "<br>".join(e(x) for x in [inv["customer_business"] or inv["customer_name"], inv["customer_address"],
                                      " ".join(filter(None, [inv["customer_city"], inv["customer_postcode"]]))] if x)
-    out.append("<div style='display:flex;justify-content:space-between;gap:20px'><div><b>Invoice to</b><br>%s</div>"
+    out.append("<div style='display:flex;justify-content:space-between;gap:20px'><div><b>Invoice to</b><br>%s%s</div>"
                "<div class='right'><b style='font-size:18px'>INVOICE %s</b><br>Issued: %s<br>Due: %s<br>Status: <b>%s</b>%s</div></div>" % (
-                   cust, e(inv["code"]), e(inv["issue_date"]), e(inv["due_date"]), e(inv["status"].replace("_", " ")),
+                   cust, "<br><br><b>Your distributor</b><br>%s" % e(inv["distributor_name"]) if inv.get("distributor_name") else "", e(inv["code"]), e(inv["issue_date"]), e(inv["due_date"]), e(inv["status"].replace("_", " ")),
                    ("<br>VAT no: " + e(st["company_vat_no"])) if vat_on and st.get("company_vat_no") else ""))
     disc = bool(inv.get("discount_p"))
     out.append("<table style='margin-top:18px'><tr><th>Description</th><th class='num'>Qty</th><th class='num'>Unit price</th>%s%s<th class='num'>Net</th></tr>" %
@@ -206,7 +138,7 @@ def invoice_html(inv, st):
     if inv.get("note"):
         out.append("<p><b>Note:</b> %s</p>" % _lines_html(inv["note"]))
     if inv["due_p"] > 0:
-        out.append(bank_html(st, inv["code"]))
+        out.append(pay_method_html(st) + bank_html(st, inv["code"]))
     if st.get("inv_terms"):
         out.append("<p class='muted' style='break-inside:avoid'><b>Terms</b><br>%s</p>" % _lines_html(st["inv_terms"]))
     out.append("<div class='foot'>%s %s</div></div></body></html>" % (_lines_html(st.get("inv_footer") or "Thank you for your business."), e(st.get("company_name", ""))))
@@ -286,7 +218,7 @@ def offer_html(d, st, public=True):
     num = re.sub(r"\D", "", (d["phone"] or "").split("/")[0])
     num = "44" + num[1:] if num.startswith("0") and len(num) == 11 else num
     wa = "<a class='b' href='https://wa.me/%s?text=%s' rel='noopener'>Order on WhatsApp · اطلب بالواتساب</a>" % (num, urllib.parse.quote("%s (%s)" % (o["title"], o["code"]))) if 10 <= len(num) <= 15 else ""
-    out.append("</div><div class='act'>%s<a class='b l' href='/app#/offers'>Sign in to order · دخول</a><button class='b l' id='printbtn'>Print / PDF · طباعة</button></div>" % wa)
+    out.append("</div><div class='act'>%s<a class='b l' href='/app#/offers'>Sign in to order · دخول</a><button class='b l' id='printbtn'>Print · طباعة</button></div>" % wa)
     out.append("<div class='f'>%s per sale unit%s. While stocks last.<br>%s · %s</div></div><script src='/js/print.js'></script></body></html>" % (
         "Prices in GBP", ", excluding VAT" if st.get("vat_registered") == "1" else "", e(st.get("company_name", "")), e(st.get("company_phone", ""))))
     return "".join(out)
@@ -334,12 +266,13 @@ def statement_html(st, st_set):
     out = [_head("Statement " + cu["code"], st_set)]
     out.append("<div style='display:flex;justify-content:space-between;gap:20px'><div><b>Statement for</b><br>%s</div><div class='right'><b style='font-size:18px'>STATEMENT OF ACCOUNT</b>"
                "<br>Account: %s<br>Period: %s to %s</div></div>" % (addr, e(cu["code"]), e(st["date_from"] or "start"), e(st["date_to"])))
-    out.append("<table style='margin-top:18px'><tr><th>Date</th><th>Reference</th><th>Type</th><th class='num'>Charges</th><th class='num'>Payments / credits</th><th class='num'>Balance</th></tr>")
-    out.append("<tr><td colspan='5'><b>Opening balance</b></td><td class='num'>%s</td></tr>" % money(st["opening_p"]))
+    out.append("<table style='margin-top:18px'><tr><th>Date</th><th>Reference</th><th>Type</th><th>Invoice</th><th class='num'>Charges</th><th class='num'>Payments / credits</th><th class='num'>Balance</th></tr>")
+    out.append("<tr><td colspan='6'><b>Opening balance</b></td><td class='num'>%s</td></tr>" % money(st["opening_p"]))
     for l in st["lines"]:
-        out.append("<tr><td>%s</td><td>%s</td><td>%s</td><td class='num'>%s</td><td class='num'>%s</td><td class='num'>%s</td></tr>" % (
-            e(l["date"]), e(l["ref"]), e(l["type"].replace("_", " ")), money(l["debit_p"]) if l["debit_p"] else "", money(l["credit_p"]) if l["credit_p"] else "", money(l["balance_p"])))
-    out.append("</table><table class='tot' style='width:320px;margin-left:auto'><tr class='grand'><td>Balance due</td><td class='num'>%s</td></tr></table>" % money(st["closing_p"]))
+        out.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class='num'>%s</td><td class='num'>%s</td><td class='num'>%s</td></tr>" % (
+            e(l["date"]), e(l["ref"]), e(l["type"].replace("_", " ")), e(l["invoice"]), money(l["debit_p"]) if l["debit_p"] else "", money(l["credit_p"]) if l["credit_p"] else "", money(l["balance_p"])))
+    out.append("</table><table class='tot' style='width:320px;margin-left:auto'><tr><td>Invoices in this period</td><td class='num'>%s</td></tr><tr><td>Payments received</td><td class='num'>-%s</td></tr>%s<tr class='grand'><td>Balance due</td><td class='num'>%s</td></tr></table>" % (
+        money(st["totals"]["invoices_p"]), money(st["totals"]["payments_p"]), "<tr><td>Credit notes</td><td class='num'>-%s</td></tr>" % money(st["totals"]["credits_p"]) if st["totals"]["credits_p"] else "", _signed(st["closing_p"])))
     ag = st["ageing"]
     out.append("<h3>Ageing of open invoices</h3><table><tr><th>Not yet due</th><th>1-30 days</th><th>31-60 days</th><th>61-90 days</th><th>90+ days</th></tr><tr>%s</tr></table>" %
                "".join("<td class='num'>%s</td>" % money(ag[k]) for k in ("current", "d1_30", "d31_60", "d61_90", "d90_plus")))

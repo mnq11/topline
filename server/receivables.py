@@ -109,34 +109,35 @@ def statement(conn, actor, cid, date_from=None, date_to=None):
     a, b = date_from or "0000-01-01", date_to or today()
     ev = []
     for i in conn.execute("SELECT code, issue_date AS d, total_p FROM invoices WHERE customer_account_id=?", (cu["id"],)):
-        ev.append((i["d"], 0, i["code"], "invoice", i["total_p"], 0))
-    for n in conn.execute("SELECT code, issue_date AS d, total_p FROM credit_notes WHERE customer_account_id=?", (cu["id"],)):
-        ev.append((n["d"], 1, n["code"], "credit_note", 0, n["total_p"]))
+        ev.append((i["d"], 0, i["code"], "invoice", i["total_p"], 0, i["code"], None))
+    for n in conn.execute("SELECT n.code, n.issue_date AS d, n.total_p, i.code AS icode FROM credit_notes n JOIN invoices i ON i.id=n.invoice_id WHERE n.customer_account_id=?", (cu["id"],)):
+        ev.append((n["d"], 1, n["code"], "credit_note", 0, n["total_p"], n["icode"], None))
     for p in conn.execute("""SELECT p.id, substr(p.received_at,1,10) AS d, p.amount_p, p.method, i.code AS icode FROM payments p JOIN invoices i ON i.id=p.invoice_id
                              WHERE i.customer_account_id=?""", (cu["id"],)):
-        ev.append((p["d"], 2, p["icode"], "payment", 0, p["amount_p"]))
-    ev.sort()
+        ev.append((p["d"], 2, "PAY-%05d" % p["id"], "payment", 0, p["amount_p"], p["icode"], p["method"]))
+    ev.sort(key=lambda x: x[:3])
     opening = sum(e[4] - e[5] for e in ev if e[0] < a)
     run, lines = opening, []
-    for d, _o, ref, kind, deb, cre in ev:
+    for d, _o, ref, kind, deb, cre, icode, method in ev:
         if a <= d <= b:
             run += deb - cre
-            lines.append({"date": d, "ref": ref, "type": kind, "debit_p": deb, "credit_p": cre, "balance_p": run})
+            lines.append({"date": d, "ref": ref, "type": kind, "invoice": icode, "method": method, "debit_p": deb, "credit_p": cre, "balance_p": run})
     age = dict.fromkeys(BUCKETS, 0)
     for r in conn.execute("SELECT due_date, total_p-credited_p-paid_p AS bal FROM invoices WHERE customer_account_id=? AND status IN ('issued','partially_paid','overdue')", (cu["id"],)):
         if r["bal"] > 0:
             age[_bucket(_days_over(r["due_date"]))] += r["bal"]
     return {"customer": {"id": cu["id"], "code": cu["code"], "name": cu["business_name"] or cu["name"], "address": cu["address"], "city": cu["city"], "postcode": cu["postcode"]},
-            "date_from": date_from, "date_to": b, "opening_p": opening, "lines": lines, "closing_p": run, "ageing": age}
+            "date_from": date_from, "date_to": b, "opening_p": opening, "lines": lines, "closing_p": run, "ageing": age, "overdue_p": sum(v for k, v in age.items() if k != "current"),
+            "totals": {k: sum(l["debit_p"] + l["credit_p"] for l in lines if l["type"] == t) for k, t in (("invoices_p", "invoice"), ("payments_p", "payment"), ("credits_p", "credit_note"))}}
 
 
 def statement_csv(st):
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Date", "Reference", "Type", "Debit", "Credit", "Balance"])
-    w.writerow(["", "Opening balance", "", "", "", "%.2f" % (st["opening_p"] / 100)])
+    w.writerow(["Date", "Reference", "Type", "Invoice", "Debit", "Credit", "Balance"])
+    w.writerow(["", "Opening balance", "", "", "", "", "%.2f" % (st["opening_p"] / 100)])
     for l in st["lines"]:
-        w.writerow([l["date"], l["ref"], l["type"], "%.2f" % (l["debit_p"] / 100) if l["debit_p"] else "", "%.2f" % (l["credit_p"] / 100) if l["credit_p"] else "", "%.2f" % (l["balance_p"] / 100)])
+        w.writerow([l["date"], l["ref"], l["type"], l["invoice"], "%.2f" % (l["debit_p"] / 100) if l["debit_p"] else "", "%.2f" % (l["credit_p"] / 100) if l["credit_p"] else "", "%.2f" % (l["balance_p"] / 100)])
     return "\ufeff" + buf.getvalue()
 
 

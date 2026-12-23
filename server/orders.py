@@ -120,18 +120,28 @@ def _discounts(items):
     return out
 
 
-def _floor(conn, actor, product, qty, customer_unit_p):
-    """Lowest net price per unit this actor may sell at. Administrators have no limit; a distributor cannot go below the price
-    Topline charges the distributor (or the customer's own agreed price when that is already lower)."""
+def _floor(conn, actor, product, qty, customer_unit_p, offer=False):
+    """Lowest net price per unit this actor may sell at. Administrators have no limit; a distributor never sells below the price
+    the company set for the distributor. The one exception is a running company offer: then the offer price itself is the limit."""
     if actor["role"] != "distributor":
         return 0
     own = effective_price(product["base_price_p"], active_rules(conn, actor).get(product["id"], []), qty)["unit_price_p"]
-    return min(own, customer_unit_p)
+    return min(own, customer_unit_p) if offer else own
 
 
-def _check_floor(conn, actor, product, qty, unit_p, kind, value):
-    if kind and qty * unit_p - linecalc.discount(kind, value, qty, qty, unit_p) < qty * _floor(conn, actor, product, qty, unit_p):
+def _check_floor(conn, actor, product, qty, unit_p, kind, value, offer=False):
+    floor = _floor(conn, actor, product, qty, unit_p, offer)
+    if unit_p < floor:
+        raise ApiError(409, "sale_below_own", "The customer's price for %s is below your own price" % product["name"], product=product["name"], own_p=floor, price_p=unit_p)
+    if kind and qty * unit_p - linecalc.discount(kind, value, qty, qty, unit_p) < qty * floor:
         raise ApiError(409, "discount_too_large", "The discount takes %s below your own price" % product["name"], product=product["name"])
+
+
+def _on_offer(conn, customer_id, product, qty, unit_p):
+    """True when the price frozen on an order line is that of an offer still running for this customer."""
+    cu = conn.execute("SELECT * FROM accounts WHERE id=?", (customer_id,)).fetchone()
+    now = effective_price(product["base_price_p"], active_rules(conn, cu).get(product["id"], []), qty)
+    return now["source"] == "offer" and now["unit_price_p"] == unit_p
 
 
 def _save_charges(conn, rid, charges):
@@ -187,7 +197,7 @@ def create_reservation(conn, actor, customer_id, items, note=None, idem=None, ov
                                product_id=pid, min_order_qty=p["min_order_qty"])
             price = effective_price(p["base_price_p"], rules.get(pid, []), qty)
             dk, dv = linecalc.parse_discount(discounts.get(pid, {}), qty, price["unit_price_p"])
-            _check_floor(conn, actor, p, qty, price["unit_price_p"], dk, dv)
+            _check_floor(conn, actor, p, qty, price["unit_price_p"], dk, dv, price["source"] == "offer")
             line_net = qty * price["unit_price_p"] - linecalc.discount(dk, dv, qty, qty, price["unit_price_p"])
             order_value += line_net + line_vat(line_net, p["vat_rate"], vat_enabled)
             bal = balance(conn, pid)
@@ -286,7 +296,7 @@ def update_pricing(conn, actor, rid, lines, charges, override_credit=False):
             if (dk, dv) == (it["disc_kind"], it["disc_value"]):
                 continue
             p = conn.execute("SELECT * FROM products WHERE id=?", (it["product_id"],)).fetchone()
-            _check_floor(conn, actor, p, qty, it["unit_price_p"], dk, dv)
+            _check_floor(conn, actor, p, qty, it["unit_price_p"], dk, dv, _on_offer(conn, order["customer_account_id"], p, qty, it["unit_price_p"]))
             conn.execute("UPDATE reservation_items SET disc_kind=?, disc_value=? WHERE id=?", (dk, dv, it["id"]))
             # the part still waiting in the queue gets the same discount, unless some of it was already allocated at the old terms
             conn.execute("UPDATE backorders SET disc_kind=?, disc_value=? WHERE origin_reservation_id=? AND product_id=? AND qty_allocated=0 AND status='queued'",

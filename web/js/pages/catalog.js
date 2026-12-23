@@ -79,9 +79,10 @@ export default async function (view, params, ctx) {
         tiers.length ? h('div', { class: 'tiers' }, tiers) : null,
         p.rule_count ? h('div', { class: 'muted tiny' }, t('cat.rules', { n: p.rule_count })) : null,
         h('div', { class: 'foot' }, badge('avail', p.availability), showAvail ? h('span', { class: 'muted small num' }, t('cat.available', { n: p.available })) : null),
-        p.active !== 0 ? stepper(p, (n, before) => inCart(p, n, before)) : null,
+        p.active !== 0 ? stepper(p, (n, before) => inCart(p, n, before), { addButton: true }) : null,
         staff ? h('div', { class: 'row' },
           rawMode() ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => editProduct(p) }) : null,
+          rawMode() ? btn(t('dp.pricesBtn'), { small: true, icon: 'pricing', onclick: () => adminPrices(p) }) : null,
           role === 'distributor' ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => distributorEdit(p) }) : null,
           p.active === 0 ? pill(t('cat.inactive'), 'bad') : null) : null));
   }
@@ -90,7 +91,7 @@ export default async function (view, params, ctx) {
   function fab() { const n = cartLines(); goCart.hidden = !n; goCart.replaceChildren(svg('cart'), t('cart.view', { n })); }
   function inCart(p, n, before) {
     if (n && asId && String(S.cart.customerId) !== String(asId) && (!S.cart.customerId || cartLines() === 1)) { S.cart.customerId = asId; saveCart(); }
-    if (n && !before) toast(t('cat.added', { name: p.name, n: cartLines() }), 'ok');
+    if (n && !before) toast(t('cart.added', { name: p.name, n }), 'ok', { label: t('cart.open'), onclick: () => ctx.nav('cart') });
     fab();
   }
   const scan = () => scanProducts(ctx, { onProduct: (sp, r) => {
@@ -118,6 +119,25 @@ export default async function (view, params, ctx) {
         try { await api.put(`/products/${p.id}/customer-prices`, { prices }); await api.patch('/products/' + p.id, Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]))); toast(t('common.saved'), 'ok'); close(); load(); }
         catch (e) { toast(errMsg(e), 'bad'); }
       } })] });
+  }
+
+  // Administrator: one price per distributor (the lowest the distributor may sell at) and one per customer
+  async function adminPrices(p) {
+    const body = h('div', { class: 'stack' }), tabs = h('div', { class: 'tabs' }); let kind = 'distributors', rows = [];
+    async function show() {
+      clear(tabs).append(...['distributors', 'customers'].map(k => h('button', { class: 'tab ' + (kind === k ? 'on' : ''), onclick: () => { kind = k; show(); } }, t('dp.tab_' + k))));
+      const d = await api.get(`/products/${p.id}/customer-prices` + (kind === 'distributors' ? '?for=distributors' : ''));
+      rows = d.customers.map(c => ({ c, el: h('input', { inputmode: 'decimal', dir: 'ltr', placeholder: penceToPounds(c.normal_p), value: c.price_p != null ? penceToPounds(c.price_p) : '', 'aria-label': t('dp.priceFor', { name: c.name }) }) }));
+      clear(body).append(tabs, h('div', { class: 'muted small' }, t('dp.help_' + kind, { price: money(p.unit_price_p) })), rows.length ? table([{ label: t(kind === 'distributors' ? 'role.distributor' : 'ord.customer'), render: r => r.c.name },
+        { label: t('dp.normal'), render: r => money(r.c.normal_p), align: 'end' }, { label: t(kind === 'distributors' ? 'dp.distPrice' : 'dp.special') + ' £', render: r => r.el, align: 'end' }], rows) : h('div', { class: 'notice' }, t('common.noResults')));
+    }
+    await show();
+    modal({ title: t('dp.pricesBtn') + ' — ' + p.name, wide: true, body, footer: close => [btn(t('common.close'), { onclick: close }), btn(t('common.save'), { kind: 'primary', onclick: async () => {
+      const prices = rows.map(r => ({ account_id: r.c.id, unit_price_p: r.el.value.trim() ? poundsToPence(r.el.value) : null }));
+      if (prices.some(x => Number.isNaN(x.unit_price_p))) return toast(t('err.invalid_price'), 'bad');
+      try { const r = await api.put(`/products/${p.id}/customer-prices` + (kind === 'distributors' ? '?for=distributors' : ''), { prices }); toast(t('common.saved'), 'ok'); if (r.below?.length) toast(t('dp.below', { list: r.below.join('، ') }), 'bad'); show(); }
+      catch (e) { toast(errMsg(e), 'bad'); }
+    } })] });
   }
 
   async function editProduct(p) {
@@ -188,18 +208,33 @@ export default async function (view, params, ctx) {
     });
   }
 
+  // Catalogue for one customer: whose prices, which categories, how the pages look
   function exportMenu() {
-    const q = asId ? '&for_account_id=' + asId : '';
-    const cols = h('select', {}, h('option', { value: 3 }, t('cat.grid3')), h('option', { value: 4 }, t('cat.grid4'))), breaks = h('input', { type: 'checkbox', checked: true });
-    const pdf = h('a', { class: 'btn primary', target: '_blank' }, svg('print'), t('cat.exportPdf'));
-    const link = () => { pdf.href = `/api/v1/catalogs/export?format=html&cols=${cols.value}&breaks=${breaks.checked ? 1 : 0}${q}`; };
-    cols.addEventListener('change', link); breaks.addEventListener('change', link); link();
-    modal({
-      title: t('cat.export'),
-      body: h('div', { class: 'stack' }, h('div', { class: 'muted' }, t('cat.exportHelp')),
-        h('label', { class: 'f' }, t('cat.grid'), cols), h('label', { class: 'check' }, breaks, t('cat.breaks')), pdf,
-        h('a', { class: 'btn', href: '/api/v1/catalogs/export?format=csv' + q }, svg('download'), t('cat.exportCsv'))),
-    });
+    const cats = [...new Map(products.filter(p => p.active !== 0).map(p => [p.category, catName(p)]))];
+    const who = staff ? h('select', {}, h('option', { value: '' }, t(isAdmin ? 'cat.viewAdmin' : 'cat.viewMine')), customers.map(c => h('option', { value: c.id, selected: String(c.id) === String(asId || S.cart.customerId) }, c.business_name || c.name))) : null;
+    const cols = h('select', {}, h('option', { value: 3 }, t('cat.grid3')), h('option', { value: 4 }, t('cat.grid4')));
+    const dividers = h('input', { type: 'checkbox', checked: true }), breaks = h('input', { type: 'checkbox', checked: true }), standard = h('input', { type: 'checkbox' });
+    const picks = cats.map(([slug, name]) => ({ slug, name, x: h('input', { type: 'checkbox', checked: st.cat === 'all' || st.cat === slug }) }));
+    const stdRow = h('label', { class: 'check' }, standard, t('cat.standard')), own = h('div', { class: 'notice warn' }, t('cat.ownPrices'));
+    const open = h('a', { class: 'btn primary', target: '_blank' }, svg('catalog'), t('cat.openCatalogue')), csv = h('a', { class: 'btn' }, svg('download'), t('cat.exportCsv'));
+    const link = () => {
+      const q = new URLSearchParams({ cols: cols.value, breaks: breaks.checked ? 1 : 0, dividers: dividers.checked ? 1 : 0 }), sel = picks.filter(p => p.x.checked), acc = who ? who.value : '';
+      if (acc) q.set('for_account_id', acc);
+      if (sel.length < picks.length) q.set('cats', sel.map(p => p.slug).join(','));
+      if (standard.checked && (acc || !staff)) q.set('standard', 1);
+      stdRow.hidden = staff && !acc; own.hidden = role !== 'distributor' || !!acc; breaks.disabled = dividers.checked;
+      open.href = '/api/v1/catalogs/export?format=html&' + q; csv.href = '/api/v1/catalogs/export?format=csv&' + q;
+      open.classList.toggle('off', !sel.length); open.style.pointerEvents = sel.length ? '' : 'none';
+    };
+    const all = v => { picks.forEach(p => { p.x.checked = v; }); link(); };
+    for (const e of [who, cols, dividers, breaks, standard, ...picks.map(p => p.x)]) if (e) e.addEventListener('change', link);
+    link();
+    modal({ title: t('cat.export'), wide: true, body: h('div', { class: 'stack' }, h('div', { class: 'muted' }, t('cat.exportHelp2')),
+      h('div', { class: 'grid g2' }, who ? h('label', { class: 'f' }, t('cat.forWho'), who) : null, h('label', { class: 'f' }, t('cat.grid'), cols)), own,
+      h('label', { class: 'check' }, dividers, t('cat.dividers')), h('label', { class: 'check' }, breaks, t('cat.breaks')), stdRow,
+      h('div', { class: 'row between' }, h('h3', { style: { margin: 0 } }, t('cat.sections')), h('div', { class: 'row' }, btn(t('common.all'), { small: true, onclick: () => all(true) }), btn(t('cat.none'), { small: true, onclick: () => all(false) }))),
+      h('div', { class: 'catpick' }, picks.map(p => h('label', { class: 'check' }, p.x, (CAT_EMOJI[p.slug] || '') + ' ' + p.name))),
+      h('div', { class: 'row' }, open, csv, isAdmin ? btn(t('cov.edit'), { icon: 'edit', onclick: () => { ctx.nav('covers'); } }) : null)) });
   }
 
   const search = h('input', { type: 'search', placeholder: t('cat.search'), oninput: debounce(e => { st.q = e.target.value; draw(); }, 120) });
@@ -215,4 +250,5 @@ export default async function (view, params, ctx) {
     chipsBox, info, grid), goCart);
   fab();
   await load();
+  if (params.query.get('export') === '1') exportMenu();
 }

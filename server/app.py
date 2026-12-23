@@ -48,6 +48,9 @@ import wa_agent  # noqa: E402
 import offers  # noqa: E402
 import order_requests  # noqa: E402
 import profits  # noqa: E402
+import covers  # noqa: E402
+import catalogue_html  # noqa: E402
+import dist_docs  # noqa: E402
 import integrations  # noqa: E402
 import importer  # noqa: E402
 import production  # noqa: E402
@@ -271,7 +274,7 @@ def r_settings(c):
 
 
 INVOICE_SETTINGS = {"inv_show_bank": 1, "inv_bank_name": 80, "inv_account_name": 80, "inv_sort_code": 8, "inv_account_no": 8, "inv_iban": 42, "inv_swift": 11,
-                    "inv_terms": 1500, "inv_footer": 300}
+                    "inv_terms": 1500, "inv_footer": 600, "inv_pay_method": 120}
 
 
 def _invoice_setting(k, v):
@@ -365,13 +368,41 @@ def r_catalog_export(c):
     target = _target_account(c)
     fmt = c.q("format", "html")
     products = catalog.list_products(c.conn, c.account, target)
+    if c.q("cats"):
+        keep = set(c.q("cats").split(","))
+        products = [p for p in products if p["category"] in keep]
+    standard = None
+    if c.q("standard") == "1" and target["role"] == "customer":          # the public standard price only; never a distributor's or another customer's price
+        standard = {r[0]: r[1] for r in c.conn.execute("SELECT id, base_price_p FROM products")}
     if fmt == "json":
         return products
     if fmt == "csv":
         return Raw(exports.catalog_csv(products), "text/csv; charset=utf-8", 200,
                    {"Content-Disposition": "attachment; filename=topline-catalogue.csv"})
-    return Raw(exports.catalog_html(products, catalog.categories(c.conn), db.get_settings(c.conn), accounts.public(target),
-                                    4 if c.q("cols") == "4" else 3, c.q("breaks", "1") != "0"))
+    return Raw(catalogue_html.catalog_html(products, catalog.categories(c.conn), db.get_settings(c.conn), accounts.public(target),
+                                    4 if c.q("cols") == "4" else 3, c.q("breaks", "1") != "0", {x["slug"]: x for x in covers.listing(c.conn)} if c.q("dividers", "1") != "0" else None,
+                                    standard))
+
+
+@route("GET", "/catalogs/covers", roles=["admin"])
+def r_covers(c):
+    return {"items": covers.listing(c.conn)}
+
+
+@route("PUT", "/catalogs/covers/<slug>", roles=["admin"])
+def r_cover_save(c):
+    return covers.save(c.conn, c.account, c.params["slug"], c.body)
+
+
+@route("DELETE", "/catalogs/covers/<slug>", roles=["admin"])
+def r_cover_reset(c):
+    return covers.reset(c.conn, c.account, c.params["slug"])
+
+
+@route("GET", "/catalogs/covers/<slug>/image", roles=["admin", "distributor", "customer"])
+def r_cover_image(c):
+    mime, data = covers.image(c.conn, c.params["slug"])
+    return Raw(data, mime, 200, {"Cache-Control": "private, max-age=86400"})
 
 
 @route("PATCH", "/products/<id>", roles=["admin", "distributor"])
@@ -381,12 +412,12 @@ def r_describe_product(c):
 
 @route("GET", "/products/<id>/customer-prices", roles=["admin", "distributor"])
 def r_customer_prices(c):
-    return catalog.customer_prices(c.conn, c.account, c.int_param("id"))
+    return catalog.customer_prices(c.conn, c.account, c.int_param("id"), c.q("for") == "distributors")
 
 
 @route("PUT", "/products/<id>/customer-prices", roles=["admin", "distributor"])
 def r_put_customer_prices(c):
-    return catalog.set_customer_prices(c.conn, c.account, c.int_param("id"), c.body.get("prices"))
+    return catalog.set_customer_prices(c.conn, c.account, c.int_param("id"), c.body.get("prices"), c.q("for") == "distributors")
 
 
 @route("GET", "/admin/products", roles=["admin"])
@@ -1722,7 +1753,59 @@ def r_scan_link(c):
 
 @route("GET", "/profits", roles=perms.FINANCE)
 def r_profits(c):
-    return {"items": profits.overview(c.conn)}
+    split = profits.company_split(c.conn)
+    items = profits.overview(c.conn)
+    for i in items:
+        i["company_p"] = split.get(i["id"], {}).get("company_p", 0)
+    return {"items": items, "direct": split.get(0), "total": {k: sum(o[k] for o in split.values()) for k in ("sales_p", "cost_p", "dist_profit_p", "company_p", "uncosted")}}
+
+
+def _dist_id(c):
+    """'me' for the signed-in distributor; the office names the distributor. profits.detail refuses a distributor asking for someone else."""
+    if c.params["id"] == "me":
+        if c.account["role"] != "distributor":
+            raise ApiError(400, "invalid_id", "Name the distributor")
+        return c.account["id"]
+    return c.int_param("id")
+
+
+DIST_VIEW = list(perms.FINANCE) + ["distributor"]
+
+
+@route("GET", "/profits/<id>/statement", roles=DIST_VIEW)
+def r_dist_statement(c):
+    s = profits.statement(c.conn, c.account, _dist_id(c), c.q("from"), c.q("to"))
+    if c.q("format") == "csv":
+        return _csv_raw(profits.statement_csv(s), "distributor-statement-%s.csv" % s["distributor"]["code"])
+    if c.q("format") == "html":
+        return Raw(dist_docs.statement(s, db.get_settings(c.conn)))
+    return s
+
+
+@route("GET", "/profits/<id>/invoices", roles=DIST_VIEW)
+def r_profit_invoices(c):
+    return profits.documents(c.conn, c.account, _dist_id(c))
+
+
+@route("POST", "/profits/<id>/invoices", roles=DIST_VIEW)
+def r_profit_invoice_new(c):
+    return profits.invoice_profit(c.conn, c.account, _dist_id(c), c.body.get("invoice_ids")), 201
+
+
+@route("GET", "/profit-invoices/<id>/print", roles=DIST_VIEW)
+def r_profit_invoice_print(c):
+    return Raw(dist_docs.profit_invoice(profits.document(c.conn, c.account, c.int_param("id")), db.get_settings(c.conn)))
+
+
+@route("POST", "/profit-invoices/<id>/void", roles=perms.FINANCE)
+def r_profit_invoice_void(c):
+    return profits.void_document(c.conn, c.account, c.int_param("id"))
+
+
+@route("POST", "/expenses/<id>/link", roles=["admin"])
+def r_expense_link(c):
+    cid = c.body.get("container_id")
+    return expenses.link(c.conn, c.account, c.int_param("id"), _need_int(cid) if cid is not None else None)
 
 
 @route("GET", "/profits/me", roles=["distributor"])
@@ -2039,6 +2122,14 @@ def r_invoice_print(c):
             raise ApiError(403, "forbidden", "The internal copy is for the office only")
         return Raw(exports.invoice_internal_html(billing.internal(c.conn, c.account, c.int_param("id")), db.get_settings(c.conn)))
     inv = billing.get_invoice(c.conn, c.int_param("id"), c.account)
+    did = c.conn.execute("SELECT distributor_id FROM invoices WHERE id=?", (inv["id"],)).fetchone()[0]
+    dist = db.one(c.conn.execute("SELECT * FROM accounts WHERE id=?", (did,))) if did else None
+    if c.q("copy") == "distributor":
+        if not dist or not (c.account["role"] in perms.FINANCE or c.account["id"] == did):
+            raise ApiError(403, "forbidden", "This copy is for the office and the distributor")
+        billing.after_credits(c.conn, inv)
+        return Raw(dist_docs.distributor_invoice(inv, dist, db.get_settings(c.conn)))
+    inv["distributor_name"] = (dist["business_name"] or dist["name"]) if dist else None
     return Raw(exports.invoice_html(inv, db.get_settings(c.conn)))
 
 

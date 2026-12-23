@@ -37,7 +37,8 @@ export default async function (view, params, ctx) {
     h('h3', {}, t('set.bank')), h('div', { class: 'grid g3' }, lab(t('set.bankName'), inp('inv_bank_name', { dir: 'auto' })), lab(t('set.accName'), inp('inv_account_name', { dir: 'auto' })), lab(t('set.sortCode'), inp('inv_sort_code', { inputmode: 'numeric', placeholder: '00-00-00' })),
       lab(t('set.accNo'), inp('inv_account_no', { inputmode: 'numeric', placeholder: '00000000' })), lab('IBAN', inp('inv_iban'), t('set.optional')), lab('SWIFT / BIC', inp('inv_swift'), t('set.optional'))),
     h('label', { class: 'check' }, g.inv_show_bank, t('set.showBank')),
-    h('div', { class: 'grid g2' }, lab(t('set.invTerms'), area('inv_terms', 4, 1500), t('set.invTermsHint')), lab(t('set.invFooter'), area('inv_footer', 4, 300), t('set.invFooterHint'))),
+    lab(t('set.payMethod'), inp('inv_pay_method', { dir: 'auto', placeholder: t('set.payMethodPh') })),
+    h('div', { class: 'grid g2' }, lab(t('set.invTerms'), area('inv_terms', 4, 1500), t('set.invTermsHint')), lab(t('set.invFooter'), area('inv_footer', 4, 600), t('set.invFooterHint'))),
     h('div', {}, btn(t('set.saveInvoice'), { kind: 'primary', icon: 'check', onclick: saveInvoice })));
 
   const devCard = S.dev ? h('div', { class: 'card stack' }, h('h2', {}, t('set.devTools')), h('div', { class: 'muted' }, t('set.devHelp')),

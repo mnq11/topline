@@ -21,7 +21,7 @@ const PAGES = {
   invoices: () => import('./pages/invoices.js'), accounts: () => import('./pages/accounts.js'),
   warehouses: () => import('./pages/warehouses.js'), purchasing: () => import('./pages/purchasing.js'), accounting: () => import('./pages/accounting.js'), receivables: () => import('./pages/receivables.js'), deliveries: () => import('./pages/deliveries.js'), outbox: () => import('./pages/outbox.js'), fleet: () => import('./pages/fleet.js'), maintenance: () => import('./pages/maintenance.js'), warehouseops: () => import('./pages/warehouseops.js'), quality: () => import('./pages/quality.js'), production: () => import('./pages/production.js'), hr: () => import('./pages/hr.js'), pos: () => import('./pages/pos.js'), crm: () => import('./pages/crm.js'), whatsapp: () => import('./pages/whatsapp.js'), cashflow: () => import('./pages/cashflow.js'), integrations: () => import('./pages/integrations.js'), support: () => import('./pages/support.js'), system: () => import('./pages/system.js'), pricing: () => import('./pages/pricing.js'), costing: () => import('./pages/costing.js'),
   notifications: () => import('./pages/notifications.js'), settings: () => import('./pages/settings.js'),
-  expenses: () => import('./pages/expenses.js'), cart: () => import('./pages/cart.js'), offers: () => import('./pages/offers.js'), profits: () => import('./pages/profits.js'),
+  expenses: () => import('./pages/expenses.js'), cart: () => import('./pages/cart.js'), covers: () => import('./pages/covers.js'), offers: () => import('./pages/offers.js'), profits: () => import('./pages/profits.js'),
   login: () => import('./pages/login.js'),
 };
 const root = document.getElementById('app');
@@ -84,7 +84,7 @@ async function render() {
     return;
   }
   const r = parseHash();
-  const allowed = NAV[S.user.role];
+  const allowed = S.user.role === 'admin' ? [...NAV.admin, 'covers'] : NAV[S.user.role];      // divider pages open from the catalogue, not the menu
   let name = allowed.includes(r.name) ? r.name : 'dashboard';
   if (name !== r.name) { history.replaceState(null, '', '#/' + (ROUTE_PATH[name] || name)); }
   if (!document.getElementById('shell')) buildShell();
