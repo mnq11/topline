@@ -258,7 +258,7 @@ progress{width:100%;height:10px;accent-color:var(--g700);margin-top:6px}
 @media (max-width:720px){.cartrow{grid-template-columns:1fr auto;gap:8px 12px}.cartrow>.pc{grid-column:1/-1}.cartsum{grid-column:1}.cartfab{inset-inline:14px;justify-content:center}}
 .tbl .qty{flex:none}
 @media (max-width:720px){.bar .pstack{display:none}.bar{gap:8px 12px}.bar .btn{flex:1;justify-content:center;padding-inline:10px}.tbl.cards td[data-label] .disc{margin-inline-start:0}}
-@media (max-width:720px){.tbl.cards td:has(.disc){flex-wrap:wrap;row-gap:8px}.tbl.cards td:has(.disc)>.disc{flex:1 1 170px}}
+@media (max-width:720px){.tbl.cards td:has(.disc){flex-wrap:wrap;row-gap:8px}}
 .tier{display:inline-block;direction:ltr;unicode-bidi:isolate}
 
 /* ---------- basket button, catalogue builder, divider pages ---------- */
@@ -279,3 +279,38 @@ progress{width:100%;height:10px;accent-color:var(--g700);margin-top:6px}
 
 /* address and phone on the driver's run sheet: easy to hit with a thumb */
 .taplink { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* ---------- menu sections, bottom bar, compact phone lists ---------- */
+.navsec{border-top:1px solid rgba(255,255,255,.12);padding-top:2px;margin-top:4px}
+.navsec summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:10px 12px;min-height:44px;border-radius:10px;color:#fff;font-weight:700;font-size:14px}
+.navsec summary::-webkit-details-marker{display:none}.navsec summary:hover{background:rgba(255,255,255,.08)}
+.navsec summary svg{width:16px;height:16px;transition:transform .15s}.navsec[open] summary svg{transform:rotate(180deg)}
+.navsec a{margin-bottom:2px}
+.tabbar{display:none}
+.actions .btn{justify-content:flex-start;min-height:48px}
+.tblmore{padding:14px;text-align:center}.tblmore[hidden]{display:none}
+.daynav input{width:auto;flex:1;min-width:0;max-width:220px}
+@media (max-width:1000px){
+  .tabbar{display:flex;position:fixed;bottom:0;inset-inline:0;z-index:24;background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(10,30,20,.07);padding-bottom:env(safe-area-inset-bottom)}
+  .tabbar a,.tabbar button{flex:1;min-width:0;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font:inherit;font-size:12px;font-weight:600;background:none;border:0;padding:4px 2px;cursor:pointer}
+  .tabbar a:hover{text-decoration:none}.tabbar span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tabbar svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .tabbar a.on{color:var(--g700);box-shadow:inset 0 3px 0 var(--g700)}
+  .main .bar,.bar{bottom:calc(59px + env(safe-area-inset-bottom))}.cartfab{bottom:calc(74px + env(safe-area-inset-bottom))}#toasts{bottom:calc(140px + env(safe-area-inset-bottom))}
+  .page{padding-bottom:160px}
+}
+@media (max-width:720px){
+  .grid:has(> .tile){grid-template-columns:1fr 1fr;gap:10px}.grid:has(> .tile) .tile{padding:12px}.tile .v{font-size:20px;overflow-wrap:anywhere}
+  .tbl.cards tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 0}
+  .tbl.cards td{width:auto;min-width:0;flex-direction:column;justify-content:flex-start;align-items:flex-start;gap:1px;text-align:start;overflow-wrap:anywhere}
+  .tbl.cards td.none{display:none}
+  .tbl.cards td.nolabel,.tbl.cards td:has(.pc),.tbl.cards td:has(input,select,textarea){grid-column:1/-1}
+  .tbl.cards td.nolabel{align-items:stretch}
+  .tbl.cards td>*{flex:none;max-width:100%}.tbl.cards td .disc{margin-inline-start:0}
+  #toasts{bottom:auto;top:66px;width:calc(100% - 20px)}
+  .row.nw.named{flex-wrap:wrap}.row.nw.named .btn{flex:none;min-height:40px}.named .btn[title]::after{content:attr(title)}
+  .top .lang span{display:none}.top .lang{min-width:44px;justify-content:center}
+  .row.quick{width:100%;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.quick .btn{flex-direction:column;justify-content:center;gap:4px;font-size:13px;padding:8px 4px;white-space:normal;text-align:center}
+  .daynav{flex-wrap:wrap}.daynav input{flex:1 1 120px}
+}
+@media print{.tabbar{display:none!important}}

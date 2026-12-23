@@ -29,7 +29,7 @@ async function productStrips(role, d) {
   if (['warehouse', 'admin'].includes(role) && d.low_stock && d.low_stock.length) {
     out.push(strip(t('dash.runningLow'), d.low_stock.slice(0, 14).map(r => ptile(r, t('inv.available') + ': ' + r.available, '#/inventory?filter=low'))));
   }
-  if (!out.length || role === 'accountant' || role === 'warehouse') {
+  if (!out.length || role === 'accountant') {
     const seen = new Set(), pick = [];
     for (const p of products) if (!seen.has(p.category) && pick.length < 14) { seen.add(p.category); pick.push(p); }
     out.push(strip(t('dash.newItems'), pick.map(p => ptile(p, p.pack_desc || ''))));
@@ -47,20 +47,26 @@ export default async function (view, p, ctx) {
   if (S.user.must_change_password) {
     out.push(h('div', { class: 'notice warn row between' }, t('dash.tempPassword'), btn(t('user.changePassword'), { small: true, onclick: ctx.changePassword })));
   }
-  const sells = ['admin', 'distributor'].includes(role), stockRole = ['admin', 'warehouse'].includes(role);
-  out.push(h('div', { class: 'row between' }, h('h2', {}, t('dash.welcome', { name: S.user.business_name || S.user.name })),
-    sells || stockRole ? h('div', { class: 'row' },
-      sells ? btn(t('nav.neworder'), { kind: 'primary', icon: 'plus', onclick: () => ctx.nav('new-order') }) : null,
-      stockRole ? btn(t('inv.receive'), { icon: 'inventory', onclick: () => ctx.nav('inventory?receive=1') }) : null) : null));
+  const stockRole = ['admin', 'warehouse'].includes(role);
+  // what this role starts most often, one tap away; the first one is the main one
+  const go = (label, icon, path) => ({ label, icon, path });
+  const quick = { admin: [go(t('nav.neworder'), 'plus', 'new-order'), go(t('inv.receive'), 'inventory', 'inventory?receive=1'), go(t('nav.expenses'), 'expenses', 'expenses')],
+    distributor: [go(t('nav.neworder'), 'plus', 'new-order'), go(t('nav.catalog'), 'catalog', 'catalog'), go(t('nav.accounts.distributor'), 'accounts', 'accounts')],
+    customer: [go(t('dash.shop'), 'catalog', 'catalog'), go(t('nav.offers'), 'offers', 'offers')],
+    warehouse: [go(t('inv.receive'), 'inventory', 'inventory?receive=1'), go(t('nav.warehouseops'), 'warehouseops', 'warehouseops'), go(t('nav.deliveries'), 'deliveries', 'deliveries')],
+    accountant: [go(t('dash.collect'), 'invoices', 'invoices?status=open'), go(t('nav.expenses'), 'expenses', 'expenses'), go(t('dash.payBills'), 'purchasing', 'purchasing/bills')],
+    driver: [go(t('nav.deliveries.driver'), 'deliveries', 'deliveries'), go(t('nav.fleet.driver'), 'fleet', 'fleet')] }[role];
+  out.push(h('div', { class: 'row between' }, h('h2', {}, t('dash.welcome', { name: ['distributor', 'customer'].includes(role) ? S.user.business_name || S.user.name : S.user.name })),
+    h('div', { class: 'row quick' }, quick.map((q, i) => btn(q.label, { icon: q.icon, kind: i ? '' : 'primary', onclick: () => ctx.nav(q.path) })))));
   if (role === 'driver') {
     const ds = await api.get('/deliveries/summary');
     out.push(h('div', { class: 'grid g3' }, tile(t('dl.todayOpen'), ds.today_open, { href: '#/deliveries', tone: ds.today_open ? 'warn' : '' }), tile(t('dl.outNow'), ds.out_now, { href: '#/deliveries' }), tile(t('dl.todayDone'), ds.today_done, { tone: 'ok' })));
-    out.push(h('div', { class: 'notice' }, t('dash.driverHelp')));
     try {
       const day = new Date().toISOString().slice(0, 10);
       const stops = (await api.get(`/deliveries?from=${day}&to=${day}`)).filter(s => ['planned', 'out'].includes(s.status)).sort((a, b) => a.seq - b.seq);
       if (stops.length) out.push(h('div', { class: 'stack', style: { gap: '8px' } }, h('h2', {}, t('dl.todayOpen')),
         stops.map(s => h('a', { class: 'card row between', href: '#/deliveries/' + s.id, style: { color: 'inherit' } }, h('div', {}, h('b', {}, `${s.seq}. ${s.customer_name}`), h('div', { class: 'muted small' }, s.ship_to)), pstack(s.thumb_skus)))));
+      else out.push(h('div', { class: 'card' }, empty('🚚', t('dl.none'))));
     } catch (e) { /* optional */ }
     view.append(h('div', { class: 'stack' }, out));
     return;
@@ -126,10 +132,15 @@ export default async function (view, p, ctx) {
     try { const ms = await api.get('/maintenance/summary'); tiles.push(tile(t('dash.jobsOpen'), ms.opened + ms.in_progress, { href: '#/maintenance', tone: ms.overdue ? 'bad' : '', sub: ms.overdue ? t('mt.overdue') + ': ' + ms.overdue : '' })); } catch (e) { /* no maintenance access */ }
   }
 
-  out.push(h('div', { class: 'grid g3' }, tiles));
+  // first what waits for somebody, then the figures; a zero that needs nothing is left out
+  const zero = x => ['0', '£0.00'].includes(x.querySelector('.v').textContent);
+  const todo = tiles.filter(x => (x.classList.contains('warn') || x.classList.contains('bad')) && !zero(x)), rest = tiles.filter(x => !todo.includes(x) && !zero(x));
+  if (todo.length) out.push(h('h2', {}, t('dash.todo')), h('div', { class: 'grid g4' }, todo));
+  else if (role !== 'customer') out.push(h('div', { class: 'notice ok' }, t('dash.allClear')));
+  if (rest.length) out.push(h('h2', {}, t('dash.figures')), h('div', { class: 'grid g4' }, rest));
   out.push(...await productStrips(role, d));
 
-  if (role !== 'customer' && role !== 'accountant') {
+  if (role !== 'customer' && role !== 'accountant' && d.expiring.length) {
     out.push(h('div', { class: 'card flush' },
       h('div', { style: { padding: '16px 18px 4px' } }, h('h2', {}, t('dash.expiring')), h('div', { class: 'muted small' }, t('dash.expiringHint'))),
       d.expiring.length ? table([
@@ -138,17 +149,6 @@ export default async function (view, p, ctx) {
         { label: t('ord.held'), render: r => r.units_held, align: 'end' },
         { label: t('ord.expires'), render: r => { const c = countdown(r.expires_at); return h('span', { class: 'countdown ' + (c.soon ? 'soon' : '') }, c.text, ' ', h('span', { class: 'muted small' }, fmtDateTime(r.expires_at))); } },
       ], d.expiring, { onRow: r => ctx.nav('orders/' + r.id) }) : empty('✓', t('dash.noneExpiring'))));
-  }
-  if (stockRole) {
-    out.push(h('div', { class: 'card flush' },
-      h('div', { style: { padding: '16px 18px 4px' } }, h('h2', {}, t('dash.lowStock'))),
-      d.low_stock.length ? table([
-        { label: t('inv.sku'), render: r => r.sku },
-        { label: t('inv.product'), render: r => prodCell(r.sku, r.name, null, { size: 'lg' }) },
-        { label: t('inv.available'), render: r => pill(r.available, r.available <= 0 ? 'bad' : 'warn'), align: 'end' },
-        { label: t('inv.backordered'), render: r => r.backordered || '—', align: 'end' },
-        { label: t('inv.minLevel'), render: r => r.min_level, align: 'end' },
-      ], d.low_stock, { onRow: () => ctx.nav('inventory?filter=low') }) : empty('✓', t('dash.stockOk'))));
   }
   view.append(h('div', { class: 'stack' }, out));
 }

@@ -1,7 +1,7 @@
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
 import { statementModal } from '../statement.js';
-import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, table, toast, modal, fmtDate, customerLabel, debounce, empty, clear, spinner } from '../ui.js';
+import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, table, toast, modal, fmtDate, customerLabel, debounce, empty, clear, spinner, menuBtn } from '../ui.js';
 import { discLabel } from '../linecalc.js';
 
 export default async function (view, params, ctx) {
@@ -122,17 +122,21 @@ async function detail(view, id, ctx) {
     });
   }
 
+  const profitInvoice = async () => { try { const r = await api.post(`/profits/${canFin ? inv.distributor_id : 'me'}/invoices`, { invoice_ids: [inv.id] }); toast(t('pf.made', { code: r.code, sum: money(r.total_p) }), 'ok'); ctx.nav(canFin ? 'profits/' + inv.distributor_id : 'profits'); } catch (e) { toast(errMsg(e), 'bad'); } };
+  const paper = [{ label: t('invoice.printCustomer'), icon: 'print', href: `/api/v1/invoices/${inv.id}/print` },
+    inv.distributor_id && S.user.role !== 'customer' ? { label: t('invoice.printDistributor'), icon: 'print', href: `/api/v1/invoices/${inv.id}/print?copy=distributor` } : null,
+    canFin ? { label: t('invoice.printInternal'), icon: 'print', href: `/api/v1/invoices/${inv.id}/print?copy=internal` } : null].filter(Boolean);
+  // first what comes next for this invoice, then the papers, then everything rare in one list
   const actions = h('div', { class: 'row' }, btn(t('common.back'), { onclick: () => ctx.nav('invoices') }),
-    h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print`, target: '_blank' }, svg('print'), t(canFin || inv.distributor_id ? 'invoice.printCustomer' : 'invoice.print')),
-    canFin ? h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print?copy=internal`, target: '_blank' }, svg('print'), t('invoice.printInternal')) : null,
-    inv.distributor_id ? h('a', { class: 'btn', href: `/api/v1/invoices/${inv.id}/print?copy=distributor`, target: '_blank' }, svg('print'), t('invoice.printDistributor')) : null,
-    inv.distributor_id && inv.items.some(i => i.dist_profit_p) ? btn(t('pf.fromInvoice'), { icon: 'profits', onclick: async () => { try { const r = await api.post(`/profits/${canFin ? inv.distributor_id : 'me'}/invoices`, { invoice_ids: [inv.id] }); toast(t('pf.made', { code: r.code, sum: money(r.total_p) }), 'ok'); ctx.nav(canFin ? 'profits/' + inv.distributor_id : 'profits'); } catch (e) { toast(errMsg(e), 'bad'); } } }) : null,
-    inv.reservation_id ? btn(inv.reservation_code, { icon: 'orders', onclick: () => ctx.nav('orders/' + inv.reservation_id) }) : null,
     canFin && inv.due_p > 0 && inv.status !== 'void' ? btn(t('invoice.recordPayment'), { kind: 'primary', icon: 'plus', onclick: pay }) : null,
     canFin && inv.refund_due_p > 0 ? btn(t('rf.title'), { kind: 'primary', icon: 'receivables', onclick: refund }) : null,
-    canFin && !['draft', 'void'].includes(inv.status) ? btn(t('invoice.edit'), { icon: 'edit', onclick: editInvoice }) : null,
-    canCredit ? btn(t('cn.create'), { icon: 'edit', onclick: creditNote }) : null,
-    S.dev && isAdmin && inv.due_p > 0 ? btn(t('dev.ageInvoice'), { small: true, onclick: async () => { await api.post('/dev/age-invoice', { id: inv.id, days: 30 }); await api.post('/dev/run-cron'); toast(t('dev.cronDone'), 'ok'); ctx.reload(); } }) : null);
+    paper.length > 1 ? menuBtn(t('invoice.papers'), 'print', paper) : h('a', { class: 'btn', href: paper[0].href, target: '_blank' }, svg('print'), t('invoice.print')),
+    menuBtn(t('common.moreActions'), 'menu', [
+      inv.reservation_id ? { label: t('invoice.openOrder', { code: inv.reservation_code }), icon: 'orders', onclick: () => ctx.nav('orders/' + inv.reservation_id) } : null,
+      S.user.role !== 'customer' && inv.distributor_id && inv.items.some(i => i.dist_profit_p) ? { label: t('pf.fromInvoice'), icon: 'profits', onclick: profitInvoice } : null,
+      canFin && !['draft', 'void'].includes(inv.status) ? { label: t('invoice.edit'), icon: 'edit', onclick: editInvoice } : null,
+      canCredit ? { label: t('cn.create'), icon: 'edit', onclick: creditNote } : null,
+      S.dev && isAdmin && inv.due_p > 0 ? { label: t('dev.ageInvoice'), icon: 'backorders', onclick: async () => { await api.post('/dev/age-invoice', { id: inv.id, days: 30 }); await api.post('/dev/run-cron'); toast(t('dev.cronDone'), 'ok'); ctx.reload(); } } : null]));
 
   const delBox = h('div', {});
   api.get(`/invoices/${inv.id}/deliveries`).then(list => {

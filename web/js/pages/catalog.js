@@ -75,7 +75,7 @@ export default async function (view, params, ctx) {
       h('div', { class: 'body' },
         h('div', { class: 'name' }, p.name), h('div', { class: 'pack' }, p.pack_desc || (p.units_per_carton ? p.units_per_carton + ' pcs' : '')),
         h('div', { class: 'price' }, money(p.unit_price_p), ' ', h('small', {}, '/ ' + t('unit.' + p.sale_unit))),
-        p.price_source && p.price_source !== 'base' ? h('div', {}, pill(p.price_label || t('cat.special'), 'info')) : null,
+        p.price_source && p.price_source !== 'base' ? h('div', {}, pill(p.price_label === 'Distributor price' ? t('dp.distPrice') : p.price_label || t('cat.special'), 'info')) : null,
         tiers.length ? h('div', { class: 'tiers' }, tiers) : null,
         p.rule_count ? h('div', { class: 'muted tiny' }, t('cat.rules', { n: p.rule_count })) : null,
         h('div', { class: 'foot' }, badge('avail', p.availability), showAvail ? h('span', { class: 'muted small num' }, t('cat.available', { n: p.available })) : null),

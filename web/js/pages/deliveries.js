@@ -32,7 +32,7 @@ export default async function (view, params, ctx) {
     } catch (e) { clear(body).append(h('div', { class: 'notice bad' }, errMsg(e))); }
   }
 
-  const dayNav = () => h('div', { class: 'card row' }, btn('', { icon: 'chevL', small: true, aria: t('a11y.prevDay'), onclick: () => { st.day = addDays(st.day, -1); draw(); } }),
+  const dayNav = () => h('div', { class: 'card row daynav' }, btn('', { icon: 'chevL', small: true, aria: t('a11y.prevDay'), onclick: () => { st.day = addDays(st.day, -1); draw(); } }),
     h('input', { type: 'date', dir: 'ltr', 'aria-label': t('a11y.date'), value: st.day, onchange: e => { st.day = e.target.value || today(); draw(); } }),
     btn('', { icon: 'chevR', small: true, aria: t('a11y.nextDay'), onclick: () => { st.day = addDays(st.day, 1); draw(); } }), btn(t('dl.today'), { small: true, onclick: () => { st.day = today(); draw(); } }),
     h('a', { class: 'btn', target: '_blank', href: `/api/v1/deliveries/route-sheet?date=${st.day}` }, svg('print'), t('dl.routeSheet')));
@@ -59,7 +59,7 @@ export default async function (view, params, ctx) {
       h('div', { class: 'muted' }, `${t('dl.window')}: ${timeLabel(d)} · ${d.invoice_code}`), d.note ? h('div', { class: 'notice' }, d.note) : null,
       h('div', { class: 'row' }, btn(t('dl.details'), { small: true, onclick: () => showDetail(d.id) }),
         open && d.status === 'planned' ? btn(t('dl.start'), { kind: 'primary', onclick: async () => { if (await act(() => api.post(`/deliveries/${d.id}/start`, {}))) draw(); } }) : null,
-        open ? btn(t('dl.deliver'), { kind: 'primary', icon: 'check', onclick: () => deliverModal(d) }) : null,
+        open ? btn(t('dl.deliver'), { kind: d.status === 'out' ? 'primary' : '', icon: 'check', onclick: () => deliverModal(d) }) : null,
         open ? btn(t('dl.fail'), { kind: 'danger', onclick: () => failModal(d) }) : null));
   }
 

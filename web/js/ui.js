@@ -49,11 +49,11 @@ const ICONS = {
   offers: '<path d="M3 12l9-9h7a2 2 0 0 1 2 2v7l-9 9z"/><path d="M9.5 14.500l5-5"/><circle cx="10" cy="10.500" r=".8"/><circle cx="14" cy="13.500" r=".8"/>',
   profits: '<circle cx="12" cy="12" r="9"/><path d="M15 8.500a3 3 0 0 0-5.500 1.500v6M8 16h7M8 12.500h5"/>',
   scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 8v8M11 8v8M14 8v8M17 8v8"/>',
-  warehouseops: '<path d="M3 10l9-6 9 6v10H3z"/><path d="M8 20v-6h8v6"/><path d="M8 14h8"/>',
+  warehouseops: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M8.500 12l2 2 4-4M8.500 17h7"/>',
   pos: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M16 15h0"/>',
   whatsapp: '<path d="M21 12a8 8 0 0 1-12 6.9L3 20l1.2-5.6A8 8 0 1 1 21 12z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-.8.8c-.8-.4-1.5-1.100-1.900-1.900l.8-.8-1-2z"/>',
   integrations: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
-  cashflow: '<path d="M3 17l5-6 4 4 8-9"/><path d="M15 6h5v5"/>',
+  cashflow: '<path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/>',
   crm: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
   support: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.4A8 8 0 1 1 21 12z"/><path d="M9 11h6M9 14h4"/>',
   production: '<path d="M3 21V9l6 4V9l6 4V5h4v16z"/><path d="M7 17h2M12 17h2M17 17h0"/>',
@@ -62,12 +62,13 @@ const ICONS = {
   maintenance: '<path d="M14 6l4 4-9 9H5v-4z"/><path d="M12 8l4 4"/>',
   deliveries: '<path d="M2 6h11v10H2z"/><path d="M13 9h4l3 3v4h-7z"/><circle cx="6" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>',
   expenses: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  chevD: '<path d="M6 9l6 6 6-6"/>',
   chevL: '<path d="M15 5l-7 7 7 7"/>',
   chevR: '<path d="M9 5l7 7-7 7"/>',
   receivables: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
   accounting: '<path d="M5 3h14v18H5z"/><path d="M8 7h8M8 11h3M13 11h3M8 15h3M13 15h3"/>',
   upload: '<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>',
-  purchasing: '<path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6L5 3H2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>',
+  purchasing: '<path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
   warehouses: '<path d="M3 10l9-6 9 6v10H3z"/><path d="M8 20v-6h8v6"/><path d="M8 14h8"/>',
   inventory: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
   invoices: '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7l-4-4z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
@@ -102,6 +103,16 @@ export function svg(name) {
 }
 export const btn = (label, opts = {}) => h('button', { class: 'btn ' + (opts.kind || '') + (opts.small ? ' sm' : ''), type: opts.type || 'button', onclick: opts.onclick, disabled: opts.disabled, title: opts.title, 'aria-label': opts.aria || (label ? null : opts.title) },
   opts.icon ? svg(opts.icon) : null, label);
+
+// one button that opens a short list of related actions: [{ label, icon, href | onclick, danger }]
+export function menuBtn(label, icon, items) {
+  items = items.filter(Boolean);
+  if (!items.length) return null;
+  return btn(label, { icon, onclick: () => modal({ title: label, body: h('div', { class: 'stack actions' }, items.map(i => i.href
+    ? h('a', { class: 'btn', href: i.href, target: '_blank', onclick: closeTop }, svg(i.icon), i.label)
+    : btn(i.label, { icon: i.icon, kind: i.danger ? 'danger' : '', onclick: () => { closeTop(); i.onclick(); } }))) }) });
+}
+const closeTop = () => { const m = [...document.querySelectorAll('.modal-bg')].pop(); if (m) m.querySelector('header button').click(); };
 
 // ---- formatting ----
 export const money = p => '£' + ((p || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -143,7 +154,7 @@ export const customerLabel = o => o.customer_business || o.customer_name || '';
 export function toast(msg, kind = '', action) {              // action: {label, onclick}
   let box = document.getElementById('toasts');
   if (!box) { box = h('div', { id: 'toasts' }); document.body.append(box); }
-  const el = h('div', { class: 'toast ' + kind, role: 'status' }, msg, action ? h('button', { type: 'button', onclick: () => { el.remove(); action.onclick(); } }, action.label) : null);
+  const el = h('div', { class: 'toast ' + kind + (action ? ' act' : ''), role: 'status' }, msg, action ? h('button', { type: 'button', onclick: () => { el.remove(); action.onclick(); } }, action.label) : null);
   box.append(el);
   setTimeout(() => el.remove(), action ? 6000 : 3800);
 }
@@ -195,9 +206,23 @@ export const empty = (icon, text) => h('div', { class: 'empty' }, h('div', { cla
 // responsive table: columns = [{label, render(row), cls, align}]
 export function table(columns, rows, { onRow, rowClass } = {}) {
   const head = h('tr', {}, columns.map(c => h('th', { class: c.align === 'end' ? 'r' : '' }, c.label)));
-  const body = rows.map(r => h('tr', { class: (onRow ? 'click ' : '') + (rowClass ? rowClass(r) : ''), onclick: onRow ? (e => { if (!e.target.closest('button,a,input,select,label')) onRow(r); }) : null },
-    columns.map(c => h('td', { 'data-label': c.label, class: (c.align === 'end' ? 'r ' : '') + (c.cls || '') + (c.label ? '' : ' nolabel') }, c.render(r)))));
-  return h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl cards' }, h('thead', {}, head), h('tbody', {}, body)));
+  const line = r => h('tr', { class: (onRow ? 'click ' : '') + (rowClass ? rowClass(r) : ''), onclick: onRow ? (e => { if (!e.target.closest('button,a,input,select,label')) onRow(r); }) : null },
+    columns.map(c => {
+      const td = h('td', { 'data-label': c.label, class: (c.align === 'end' ? 'r ' : '') + (c.cls || '') + (c.label ? '' : ' nolabel') }, c.render(r));
+      if (!td.firstElementChild && ['', '—'].includes(td.textContent.trim())) td.classList.add('none');        // nothing to say: phones leave it out
+      return td;
+    }));
+  // a phone draws a long list in steps, so the page does not become hundreds of screens long
+  const step = 30, body = h('tbody', {}), phone = matchMedia('(max-width:720px)').matches;
+  let shown = 0;
+  const more = btn('', { onclick: () => add() });
+  const add = () => {
+    const next = rows.slice(shown, phone ? shown + step : undefined);
+    body.append(...next.map(line)); shown += next.length;
+    more.textContent = t('common.showMore', { n: rows.length - shown }); more.hidden = shown >= rows.length;
+  };
+  add();
+  return h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl cards' }, h('thead', {}, head), body), h('div', { class: 'tblmore', hidden: shown >= rows.length, onclick: e => { if (more.hidden) e.currentTarget.hidden = true; } }, more));
 }
 
 // ---- product pictures: one source for every screen (photos live in /media/products/<SKU>.webp) ----

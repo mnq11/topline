@@ -5,14 +5,28 @@ import { openCart, saveCart } from './cart.js';
 import { h, svg, clear, toast, modal, btn, spinner, setProductImages } from './ui.js';
 
 const S = { user: null, settings: {}, unread: 0, dev: false, demo: false, cart: openCart(null) };
-const NAV = {
-  admin: ['dashboard', 'catalog', 'offers', 'cart', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'crm', 'whatsapp', 'support', 'invoices', 'profits', 'receivables', 'expenses', 'accounting', 'cashflow', 'integrations', 'accounts', 'pricing', 'costing', 'notifications', 'outbox', 'system', 'settings'],
-  distributor: ['dashboard', 'catalog', 'offers', 'cart', 'neworder', 'orders', 'backorders', 'inventory', 'warehouses', 'invoices', 'profits', 'accounts', 'support', 'notifications'],
-  customer: ['dashboard', 'catalog', 'offers', 'cart', 'orders', 'invoices', 'support', 'notifications'],
-  warehouse: ['dashboard', 'orders', 'backorders', 'inventory', 'warehouses', 'warehouseops', 'quality', 'production', 'pos', 'purchasing', 'deliveries', 'fleet', 'maintenance', 'hr', 'notifications'],
-  accountant: ['dashboard', 'orders', 'invoices', 'profits', 'receivables', 'expenses', 'accounting', 'cashflow', 'integrations', 'purchasing', 'inventory', 'quality', 'production', 'fleet', 'maintenance', 'hr', 'support', 'notifications'],
-  driver: ['dashboard', 'deliveries', 'fleet', 'hr', 'notifications'],
+// Menu per role: [section, pages]. A section without a name is always open; the others fold, and the one in use opens by itself.
+const MENU = {
+  admin: [['', ['dashboard', 'orders', 'catalog', 'invoices']],
+    ['sales', ['neworder', 'offers', 'pos', 'whatsapp', 'crm', 'support', 'backorders']],
+    ['stock', ['inventory', 'warehouses', 'warehouseops', 'production', 'quality']],
+    ['delivery', ['deliveries', 'fleet']],
+    ['buying', ['purchasing', 'costing', 'pricing']],
+    ['money', ['receivables', 'expenses', 'profits', 'accounting', 'cashflow']],
+    ['admin', ['accounts', 'hr', 'maintenance', 'integrations', 'outbox', 'system', 'settings']]],
+  distributor: [['', ['dashboard', 'catalog', 'neworder', 'orders', 'invoices', 'profits', 'accounts']], ['more', ['offers', 'backorders', 'inventory', 'warehouses', 'support']]],
+  customer: [['', ['dashboard', 'catalog', 'offers', 'orders', 'invoices', 'support']]],
+  warehouse: [['', ['dashboard', 'inventory', 'warehouseops', 'deliveries', 'orders']], ['stock', ['purchasing', 'warehouses', 'backorders', 'production', 'quality', 'pos']], ['more', ['fleet', 'maintenance', 'hr']]],
+  accountant: [['', ['dashboard', 'invoices', 'receivables', 'expenses', 'purchasing', 'accounting']], ['money', ['profits', 'cashflow', 'integrations', 'orders']], ['more', ['inventory', 'production', 'quality', 'fleet', 'maintenance', 'hr', 'support']]],
+  driver: [['', ['dashboard', 'deliveries', 'fleet', 'hr']]],
 };
+// the bar at the bottom of a phone: the pages each role opens all day
+const TABS = { admin: ['dashboard', 'orders', 'catalog', 'invoices'], distributor: ['dashboard', 'catalog', 'orders', 'invoices'], customer: ['dashboard', 'catalog', 'orders', 'invoices'],
+  warehouse: ['dashboard', 'inventory', 'warehouseops', 'deliveries'], accountant: ['dashboard', 'invoices', 'receivables', 'expenses'], driver: ['dashboard', 'deliveries', 'fleet', 'hr'] };
+const BUYERS = ['admin', 'distributor', 'customer'];
+// every page a role may open; the basket and the notifications are reached from the top bar, the divider pages from the catalogue
+const pagesOf = role => [...MENU[role].flatMap(g => g[1]), 'notifications', ...(BUYERS.includes(role) ? ['cart'] : []), ...(role === 'admin' ? ['covers'] : [])];
+export const navLabel = n => { const k = `nav.${n}.${S.user && S.user.role}`, v = t(k); return v === k ? t('nav.' + n) : v; };
 const ROUTE_PATH = { neworder: 'new-order' };
 const PAGES = {
   dashboard: () => import('./pages/dashboard.js'), catalog: () => import('./pages/catalog.js'),
@@ -29,7 +43,7 @@ let view = null, titleEl = null, pollTimer = null, renderSeq = 0;
 
 const ctx = {
   S, nav: path => { location.hash = '#/' + path; },
-  setTitle: txt => { if (titleEl) titleEl.textContent = txt; document.title = txt + ' · Topline'; },
+  setTitle: txt => { const n = parseHash().name || 'dashboard'; if (txt === t('nav.' + n)) txt = navLabel(n); if (titleEl) titleEl.textContent = txt; document.title = txt + ' · Topline'; },
   refreshBadge, route: () => parseHash(),
   reload: () => render(),
 };
@@ -50,7 +64,7 @@ async function boot() {
     const me = await api.get('/auth/me');
     adopt(me);
   } catch (e) { S.user = null; }
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', () => { document.querySelectorAll('#toasts .act').forEach(x => x.remove()); render(); });      // an offer to go somewhere is over once you went
   window.addEventListener('unauth', () => { S.user = null; stopPolling(); render(); });
   render();
 }
@@ -84,7 +98,7 @@ async function render() {
     return;
   }
   const r = parseHash();
-  const allowed = S.user.role === 'admin' ? [...NAV.admin, 'covers'] : NAV[S.user.role];      // divider pages open from the catalogue, not the menu
+  const allowed = pagesOf(S.user.role);
   let name = allowed.includes(r.name) ? r.name : 'dashboard';
   if (name !== r.name) { history.replaceState(null, '', '#/' + (ROUTE_PATH[name] || name)); }
   if (!document.getElementById('shell')) buildShell();
@@ -113,25 +127,28 @@ function buildShell() {
   view = h('main', { class: 'page', id: 'view', tabindex: -1 });
   const side = h('aside', { class: 'side' },
     h('div', { class: 'brand' }, h('img', { src: '/media/brand/logo-white.png', alt: 'Topline Trading & Distribution', width: 176, height: 46 })),
-    h('nav', { class: 'nav', id: 'nav' }, NAV[S.user.role].map(n =>
-      h('a', { href: '#/' + (ROUTE_PATH[n] || n), 'data-n': n }, svg(n), h('span', {}, t('nav.' + n)),
-        n === 'notifications' ? h('span', { class: 'badge-dot', id: 'navdot', hidden: !S.unread }, S.unread) : null))),
-    h('div', { class: 'who' }, h('b', {}, S.user.business_name || S.user.name), t('role.' + S.user.role)));
+    h('nav', { class: 'nav', id: 'nav', 'aria-label': t('a11y.menu') }, MENU[S.user.role].map(([sec, pages]) => {
+      const links = pages.map(n => h('a', { href: '#/' + (ROUTE_PATH[n] || n), 'data-n': n }, svg(n), h('span', {}, navLabel(n))));
+      return sec ? h('details', { class: 'navsec' }, h('summary', {}, h('span', {}, t('navs.' + sec)), svg('chevD')), links) : links;
+    })),
+    h('div', { class: 'who' }, h('b', {}, ['distributor', 'customer'].includes(S.user.role) ? S.user.business_name || S.user.name : S.user.name), t('role.' + S.user.role)));
   const top = h('header', { class: 'top' },
     h('button', { class: 'iconbtn burger', 'aria-label': t('a11y.menu'), 'aria-controls': 'nav', 'aria-expanded': 'false', onclick: e => { const on = document.body.classList.toggle('menu'); e.currentTarget.setAttribute('aria-expanded', String(on)); } }, svg('menu')),
     titleEl,
-    NAV[S.user.role].includes('cart') ? h('button', { class: 'iconbtn', id: 'cartbtn', title: t('nav.cart'), 'aria-label': t('nav.cart'), onclick: () => ctx.nav('cart') }, svg('cart'), h('span', { class: 'dot', id: 'cartdot', hidden: true })) : null,
+    BUYERS.includes(S.user.role) ? h('button', { class: 'iconbtn', id: 'cartbtn', title: t('nav.cart'), 'aria-label': t('nav.cart'), onclick: () => ctx.nav('cart') }, svg('cart'), h('span', { class: 'dot', id: 'cartdot', hidden: true })) : null,
     h('button', { class: 'iconbtn', title: t('nav.notifications'), onclick: () => ctx.nav('notifications') }, svg('notifications'),
       h('span', { class: 'dot', id: 'bell', hidden: !S.unread }, S.unread)),
-    h('button', { class: 'btn sm', 'aria-label': getLang() === 'ar' ? 'English' : 'العربية', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); applyLang(); buildShell(); render(); } }, svg('globe'), getLang() === 'ar' ? 'English' : 'العربية'),
+    h('button', { class: 'btn sm lang', 'aria-label': getLang() === 'ar' ? 'English' : 'العربية', onclick: () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); applyLang(); buildShell(); render(); } }, svg('globe'), h('span', {}, getLang() === 'ar' ? 'English' : 'العربية')),
     h('button', { class: 'iconbtn', title: S.user.name, onclick: userMenu }, svg('user')));
   root.append(h('a', { class: 'skip', href: '#view', onclick: e => { e.preventDefault(); view.focus(); } }, t('a11y.skip')), h('div', { id: 'shell', style: { display: 'contents' } }, side, h('div', { class: 'scrim', onclick: closeMenu }),
-    h('div', { class: 'main' }, top, view)));
+    h('div', { class: 'main' }, top, view),
+    h('nav', { class: 'tabbar', id: 'tabbar', 'aria-label': t('a11y.quick') }, TABS[S.user.role].map(n => h('a', { href: '#/' + n, 'data-n': n }, svg(n), h('span', {}, navLabel(n)))),
+      S.user.role === 'driver' ? null : h('button', { type: 'button', onclick: () => document.querySelector('.burger').click() }, svg('menu'), h('span', {}, t('nav.more'))))));
   saveCart();                                    // paints the basket count
 }
 
 function markNav(name) {
-  document.querySelectorAll('#nav a').forEach(a => { const on = a.dataset.n === name; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('#nav a, #tabbar a').forEach(a => { const on = a.dataset.n === name; a.classList.toggle('on', on); if (on) { a.setAttribute('aria-current', 'page'); const d = a.closest('details'); if (d) d.open = true; } else a.removeAttribute('aria-current'); });
 }
 
 function userMenu() {
@@ -188,9 +205,8 @@ async function refreshBadge() {
   try {
     const r = await api.get('/notifications?unread=1');
     S.unread = r.unread;
-    const bell = document.getElementById('bell'), dot = document.getElementById('navdot');
+    const bell = document.getElementById('bell');
     if (bell) { bell.textContent = S.unread; bell.hidden = !S.unread; }
-    if (dot) { dot.textContent = S.unread; dot.hidden = !S.unread; }
   } catch (e) { /* offline */ }
 }
 function startPolling() { stopPolling(); pollTimer = setInterval(refreshBadge, 30000); }

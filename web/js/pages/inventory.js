@@ -42,7 +42,7 @@ export default async function (view, params, ctx) {
         { label: t('inv.product'), render: r => prodCell(r.sku, r.name, r.pack_desc || '') },
         { label: t('inv.category'), render: r => catName(r) },
         { label: t('inv.onHand'), render: r => st.wh ? r.wh_qty : r.on_hand, align: 'end', cls: 'num' },
-        whs.length > 1 && !st.wh ? { label: t('wh.title'), render: r => h('div', { class: 'muted small', dir: 'ltr' }, whs.map(w => (r.by_warehouse[w.id] || 0) ? h('div', {}, w.code + ': ' + r.by_warehouse[w.id]) : null)) } : null,
+        whs.length > 1 && !st.wh ? { label: t('wh.title'), render: r => !whs.some(w => r.by_warehouse[w.id]) ? '—' : h('div', { class: 'muted small', dir: 'ltr' }, whs.map(w => (r.by_warehouse[w.id] || 0) ? h('div', {}, w.code + ': ' + r.by_warehouse[w.id]) : null)) } : null,
         { label: t('inv.reserved'), render: r => r.reserved || '—', align: 'end', cls: 'num' },
         { label: t('inv.available'), render: r => pill(r.available, r.available <= 0 ? 'bad' : r.available <= r.min_level ? 'warn' : 'ok'), align: 'end' },
         { label: t('inv.backordered'), render: r => r.backordered ? pill(r.backordered, 'warn') : '—', align: 'end' },

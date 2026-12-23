@@ -46,7 +46,7 @@ export default async function (view, params, ctx) {
       if (a.status === 'active') out.push(btn(t('acc.suspend'), { small: true, kind: 'danger', onclick: () => setStatus(a, 'suspended') }));
       if (a.status === 'suspended') out.push(btn(t('acc.activate'), { small: true, onclick: () => setStatus(a, 'active') }));
     }
-    return h('div', { class: 'row nw', style: { gap: '6px' } }, out);
+    return h('div', { class: 'row nw named', style: { gap: '6px' } }, out);
   }
 
   async function setStatus(a, status) {
