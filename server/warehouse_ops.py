@@ -120,7 +120,7 @@ def scan_info(conn, raw):
            ORDER BY b.quarantined, b.expiry_date IS NULL, b.expiry_date, b.id""", (p["id"],)))
     return {"product": {k: p[k] for k in ("id", "sku", "name", "name_ar", "barcode", "carton_barcode", "pick_location", "pack_desc", "sale_unit", "units_per_carton", "image")},
             "on_hand": bal["on_hand"], "reserved": bal["reserved"], "held": held,
-            "available": bal["on_hand"] - bal["reserved"] - held, "batches": batches,
+            "available": inventory.sellable(conn, p["id"]) if p["source_id"] else bal["on_hand"] - bal["reserved"] - held, "batches": batches,
             "scanned_as": r["scanned_as"], "gs1": r["gs1"], "batch_no": r["batch_no"], "expiry_date": r["expiry_date"], "qty": r["qty"]}
 
 
@@ -495,7 +495,13 @@ def replenishment(conn, days=30, cover_days=21):
     days = max(7, min(int(days or 30), 365))
     cover_days = max(1, min(int(cover_days or 21), 180))
     since = date_plus(-days)
-    out = []
+    out, extra = [], {}
+    for u in rows(conn.execute(
+            """SELECT p.root_id, SUM(b.backordered*1.0/p.root_qty) AS backordered,
+                      SUM(COALESCE((SELECT SUM(ii.qty) FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
+                                    WHERE ii.product_id=p.id AND i.status NOT IN ('void','draft') AND i.issue_date>=?),0)*1.0/p.root_qty) AS sold
+               FROM products p JOIN inventory_balances b ON b.product_id=p.id WHERE p.root_id IS NOT NULL GROUP BY p.root_id""", (since,))):
+        extra[u.pop("root_id")] = u
     for r in rows(conn.execute(
             """SELECT p.id, p.sku, p.name, p.sale_unit, p.cost_p, b.on_hand, b.reserved, b.min_level, b.backordered,
                       %s AS held,
@@ -503,8 +509,10 @@ def replenishment(conn, days=30, cover_days=21):
                                 WHERE ii.product_id=p.id AND i.status<>'void' AND i.status<>'draft' AND i.issue_date>=?),0) AS sold,
                       COALESCE((SELECT SUM(x.qty-x.qty_received) FROM purchase_order_items x JOIN purchase_orders o ON o.id=x.po_id
                                 WHERE x.product_id=p.id AND o.status IN ('ordered','partial')),0) AS on_order
-               FROM products p JOIN inventory_balances b ON b.product_id=p.id WHERE p.active=1""" % inventory.HELD_SQL, (since,))):
+               FROM products p JOIN inventory_balances b ON b.product_id=p.id WHERE p.active=1 AND p.source_id IS NULL""" % inventory.HELD_SQL, (since,))):
         avail = r["on_hand"] - r["reserved"] - r["held"]
+        for k, n in extra.get(r["id"], {}).items():         # pieces sold or waited for, counted in whole cartons
+            r[k] += int(math.ceil(n))
         rate = r["sold"] / float(days)
         target = max(r["min_level"], int(math.ceil(rate * cover_days)))
         need = max(target + r["backordered"] - avail - r["on_order"], 0)

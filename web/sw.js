@@ -1,6 +1,6 @@
 // Offline shell for the installed app. Page code and styles are fetched fresh when online and served from the cache
 // when the connection drops. Data (/api/) is never cached: it would show stale stock, prices and balances.
-const CACHE = 'topline-shell-v5';
+const CACHE = 'topline-shell-v6';
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/app', '/css/app.css', '/js/app.js'])).catch(() => {}));

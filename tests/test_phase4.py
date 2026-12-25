@@ -393,7 +393,7 @@ class TestCatalogue(Base):
         for cols in (3, 4):
             for breaks in (True, False):
                 html = catalogue_html.catalog_html(prods, cats, st, {"name": "X"}, cols, breaks)
-                self.assertEqual(html.count("<div class='sq'>"), len(prods))
+                self.assertEqual(html.count("<div class='sq'>"), len([p for p in prods if not p["root_id"]]))
                 sheets = html.split("<section class='sheet'>")[1:]
                 self.assertTrue(all(s.count("<div class='sq'>") <= cols * (3 if cols == 3 else 4) for s in sheets))
                 self.assertEqual(max(s.count("<div class='sq'>") for s in sheets), 9 if cols == 3 else 16)

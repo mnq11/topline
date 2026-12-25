@@ -80,7 +80,7 @@ class WithDb(unittest.TestCase):
         cls.admin = dict(cls.conn.execute("SELECT * FROM accounts WHERE email='admin@topline.test'").fetchone())
 
     def test_seed_codes_are_valid_and_distinct(self):
-        r = self.conn.execute("SELECT barcode, carton_barcode FROM products WHERE sku<>'SN-003'").fetchall()
+        r = self.conn.execute("SELECT barcode, carton_barcode FROM products WHERE sku<>'SN-003' AND root_id IS NULL").fetchall()
         self.assertEqual(len({x[0] for x in r}), len(r))
         for u, c in r:
             self.assertTrue(bc.is_gs1_number(u) and len(u) == 13)

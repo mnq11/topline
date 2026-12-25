@@ -115,7 +115,7 @@ export function menuBtn(label, icon, items) {
 const closeTop = () => { const m = [...document.querySelectorAll('.modal-bg')].pop(); if (m) m.querySelector('header button').click(); };
 
 // sale units, the usual ones first (same list as SALE_UNITS on the server)
-export const UNITS = ['carton', 'sack', 'box', 'piece', 'kg', 'pack', 'dozen', 'bundle', 'tray', 'bottle', 'jar', 'tin', 'litre', 'pallet'];
+export const UNITS = ['carton', 'sack', 'box', 'piece', 'kg', 'pack', 'dozen', 'bundle', 'tray', 'bottle', 'jar', 'tin', 'litre', 'pallet', 'half_kg', 'quarter_kg', 'g100'];
 
 // ---- formatting ----
 export const money = p => '£' + ((p || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

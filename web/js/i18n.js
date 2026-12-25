@@ -4412,4 +4412,19 @@ Object.assign(ar, {
   "err.invalid_unit": "اختر وحدة البيع من القائمة",
 });
 
+Object.assign(en, {
+  "unit.half_kg": "half kg", "unit.quarter_kg": "quarter kg", "unit.g100": "100 g", "mv.unpack": "Opened into units",
+  "un.title": "Other sale units", "un.add": "Add a unit", "un.unit": "Unit", "un.price": "Price", "un.barcode": "Barcode of this unit", "un.pick": "Sale unit",
+  "un.help": "Sell the same product by the piece, the kilo or half a kilo, each at its own price. The main unit above is the largest one: it is opened from stock automatically when smaller units are sold. For 2.5 kg, order 2 kg and one half kg.",
+  "un.howMany": "{unit}: how many in 1 {main}?", "un.per": "1 {main} = {n} × {unit}", "un.inside": "+{n} in unopened stock",
+  "err.unit_twice": "Each unit can be added once, and not the same as the main unit", "err.invalid_unit_qty": "Write how many of the smaller unit are in the main one (2 or more)", "err.unit_of_unit": "Edit the units on the main product",
+});
+Object.assign(ar, {
+  "unit.half_kg": "نصف كيلو", "unit.quarter_kg": "ربع كيلو", "unit.g100": "100 جرام", "mv.unpack": "فتح إلى وحدات أصغر",
+  "un.title": "وحدات بيع أخرى", "un.add": "إضافة وحدة", "un.unit": "الوحدة", "un.price": "السعر", "un.barcode": "باركود هذه الوحدة", "un.pick": "وحدة البيع",
+  "un.help": "لبيع نفس المنتج بالقطعة أو الكيلو أو نصف الكيلو، ولكل وحدة سعرها. الوحدة الأساسية أعلاه هي الأكبر، وتُفتح من المخزون تلقائياً عند بيع الوحدات الأصغر. لطلب 2.5 كيلو: 2 كيلو ونصف كيلو واحد.",
+  "un.howMany": "{unit}: كم في 1 {main}؟", "un.per": "1 {main} = {n} × {unit}", "un.inside": "+{n} داخل مخزون غير مفتوح",
+  "err.unit_twice": "تُضاف كل وحدة مرة واحدة، ولا تكون نفس الوحدة الأساسية", "err.invalid_unit_qty": "اكتب كم من الوحدة الأصغر في الوحدة الأساسية (2 أو أكثر)", "err.unit_of_unit": "عدّل الوحدات من المنتج الأساسي",
+});
+
 const D = { en, ar };

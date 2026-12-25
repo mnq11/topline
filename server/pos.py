@@ -97,9 +97,8 @@ def shift_list(conn, actor):
 # ---------------------------------------------------------------- selling
 def lookup(conn, code):
     p = warehouse_ops.product_by_code(conn, code)
-    bal = inventory.balance(conn, p["id"])
     return {"id": p["id"], "sku": p["sku"], "name": p["name"], "barcode": p["barcode"], "price_p": p["base_price_p"], "vat_rate": p["vat_rate"],
-            "available": inventory.available(bal, inventory.held(conn, p["id"])), "active": p["active"]}
+            "available": inventory.sellable(conn, p["id"]), "active": p["active"]}
 
 
 def search(conn, q):
@@ -160,8 +159,7 @@ def sale(conn, actor, d):
     for it in items:
         need[int(it["product_id"])] = need.get(int(it["product_id"]), 0) + _int(it.get("qty"), "Quantity", 1, 100000)
     for pid, q in need.items():
-        bal = inventory.balance(conn, pid)
-        free = inventory.available(bal, inventory.held(conn, pid))
+        free = inventory.sellable(conn, pid)
         if free < q:
             nm = conn.execute("SELECT name FROM products WHERE id=?", (pid,)).fetchone()
             raise ApiError(409, "insufficient_stock", "Not enough stock of %s" % (nm[0] if nm else pid), product_id=pid, available=free)

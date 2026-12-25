@@ -27,7 +27,7 @@ def listing(conn):
     """Every category with what its divider page will show (own words, or the ready design)."""
     out = []
     for c in rows(conn.execute("""SELECT c.id, c.slug, c.name_en, c.name_ar, v.title_en, v.title_ar, v.tagline_en, v.tagline_ar, v.color, v.layout, v.image IS NOT NULL AS has_image, v.updated_at,
-                                         (SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.active=1) AS products
+                                         (SELECT COUNT(*) FROM products p WHERE p.category_id=c.id AND p.active=1 AND p.root_id IS NULL) AS products
                                   FROM categories c LEFT JOIN category_covers v ON v.category_id=c.id ORDER BY c.sort""")):
         col, en, ar = DESIGN.get(c["slug"], ("#024522", "", ""))
         c["custom"] = c["updated_at"] is not None

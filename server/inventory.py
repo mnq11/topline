@@ -41,7 +41,7 @@ def available(bal, held_qty=0):
 
 def list_inventory(conn, warehouse_id=None):
     out = rows(conn.execute(
-        """SELECT p.id, p.sku, p.name, p.pack_desc, p.sale_unit, p.active, c.slug AS category, c.name_en AS category_en,
+        """SELECT p.id, p.sku, p.name, p.pack_desc, p.sale_unit, p.active, p.root_id, p.source_id, p.source_qty, c.slug AS category, c.name_en AS category_en,
                   c.name_ar AS category_ar, b.on_hand, b.reserved, b.backordered, b.min_level,
                   b.on_hand-b.reserved-%s AS available, %s AS held
            FROM products p JOIN categories c ON c.id=p.category_id
@@ -50,19 +50,90 @@ def list_inventory(conn, warehouse_id=None):
     wh.heal(conn)                       # self-heal: the warehouse split always adds up to on_hand
     matrix = wh.stock_matrix(conn)
     for r in out:
+        r["from_source"] = sellable(conn, r["source_id"]) * r["source_qty"] if r["source_id"] and r["active"] else 0          # still inside unopened cartons
         r["by_warehouse"] = matrix.get(r["id"], {})
         if warehouse_id:
             r["wh_qty"] = r["by_warehouse"].get(int(warehouse_id), 0)
     return out
 
 
+# ---- several sale units of one product ----------------------------------------
+def free_now(conn, product_id):
+    return max(available(balance(conn, product_id), held(conn, product_id)), 0)
+
+
+def sellable(conn, product_id, own=None):
+    """What can be sold now: the loose stock of this unit plus what comes out of the larger units that are free to open."""
+    p = conn.execute("SELECT source_id, source_qty FROM products WHERE id=?", (product_id,)).fetchone()
+    n = free_now(conn, product_id) if own is None else own
+    return n + (sellable(conn, p["source_id"]) * p["source_qty"] if p and p["source_id"] else 0)
+
+
+def unpack(conn, source, product, qty, by=None):
+    """Open `qty` of the larger unit. Batches keep their number and expiry date, and their value goes over to the penny, so the ledger does not move."""
+    per = product["source_qty"]
+    picks = consume_stock(conn, source["id"], qty)
+    bal = balance(conn, product["id"])
+    wh.sync(conn, product["id"])
+    value = 0
+    for bid, q, cost, wid in picks:
+        b = one(conn.execute("SELECT * FROM stock_batches WHERE id=?", (bid,))) if bid else None
+        n, total = q * per, q * (cost or 0)
+        low, more = divmod(total or 0, n)                    # stock without a known cost is in the books at nothing, and stays so
+        for part, unit in (((more, low + 1), (n - more, low)) if more else ((n, low),)):          # 50p x 14 + 51p x 10 = exactly one carton
+            conn.execute(
+                """INSERT INTO stock_batches(product_id,receipt_id,container_id,batch_no,expiry_date,qty_received,qty_remaining,unit_cost_p,received_at,warehouse_id,source_batch_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (product["id"], b and b["receipt_id"], b and b["container_id"], b["batch_no"] if b else source["sku"], b["expiry_date"] if b else source["expiry_date"],
+                 part, part, unit, b["received_at"] if b else now_iso(), wid, bid))
+        wh.add(conn, wid, product["id"], n)
+        value += total
+    made = qty * per
+    old = conn.execute("SELECT cost_p FROM products WHERE id=?", (product["id"],)).fetchone()[0]
+    if value:
+        have = bal["on_hand"] if old is not None else 0
+        conn.execute("UPDATE products SET cost_p=? WHERE id=?", ((have * (old or 0) + value + (have + made) // 2) // (have + made), product["id"]))
+    conn.execute("UPDATE inventory_balances SET on_hand=on_hand-? WHERE product_id=?", (qty, source["id"]))
+    conn.execute("UPDATE inventory_balances SET on_hand=on_hand+? WHERE product_id=?", (made, product["id"]))
+    move(conn, source["id"], "unpack", -qty, 0, "product", product["id"], "-> %s" % product["sku"], by)
+    move(conn, product["id"], "unpack", made, 0, "product", source["id"], "<- %s" % source["sku"], by)
+
+
+def follow_cost(conn, root_id):
+    """Units that are not in stock yet cost their share of the main product; opened stock keeps the cost it was opened at."""
+    conn.execute("""UPDATE products SET cost_p=(SELECT (r.cost_p+products.root_qty/2)/products.root_qty FROM products r WHERE r.id=products.root_id)
+                    WHERE root_id=? AND root_qty>0 AND (SELECT cost_p FROM products r WHERE r.id=products.root_id) IS NOT NULL
+                    AND COALESCE((SELECT on_hand FROM inventory_balances b WHERE b.product_id=products.id),0)=0""", (root_id,))
+
+
+def ensure(conn, product_id, want, by=None):
+    """Open just enough larger units to have `want` free of this one, as far as the stock goes. Returns what is free. Inside a write transaction."""
+    have = free_now(conn, product_id)
+    p = one(conn.execute("SELECT * FROM products WHERE id=?", (product_id,)))
+    if have >= want or not p or not p["source_id"]:
+        return have
+    n = -(-(want - have) // p["source_qty"])
+    n = min(n, ensure(conn, p["source_id"], n, by))
+    if n > 0:
+        unpack(conn, one(conn.execute("SELECT * FROM products WHERE id=?", (p["source_id"],))), p, n, by)
+    return free_now(conn, product_id)
+
+
 def allocate_backorders(conn, product_id):
+    """Serve this product's queue, then the queues of the smaller units that can be made from what is left."""
+    done = _allocate(conn, product_id)
+    for r in conn.execute("SELECT id FROM products WHERE source_id=? ORDER BY source_qty, id", (product_id,)).fetchall():
+        done += allocate_backorders(conn, r[0])
+    return done
+
+
+def _allocate(conn, product_id):
     """Give freed / newly received stock to the oldest waiting back-orders first.
     Each allocation becomes a fresh 7-day reservation owned by the original requester.
     Must be called inside a write transaction."""
     hold = int(get_setting(conn, "reservation_hold_days", "7"))
-    bal = balance(conn, product_id)
-    avail = available(bal, held(conn, product_id))
+    waiting = conn.execute("SELECT COALESCE(SUM(qty_needed-qty_allocated),0) FROM backorders WHERE product_id=? AND status IN ('queued','partially_allocated')", (product_id,)).fetchone()[0]
+    avail = ensure(conn, product_id, waiting) if waiting else 0
     done = []
     if avail <= 0:
         return done
@@ -165,6 +236,7 @@ def post_receipt(conn, actor, lines, supplier_ref=None, note=None, container_id=
             else:
                 new = cost
             conn.execute("UPDATE products SET cost_p=? WHERE id=?", (new, pid))
+            follow_cost(conn, pid)
         conn.execute("UPDATE inventory_balances SET on_hand=on_hand+? WHERE product_id=?", (qty, pid))
         wh.add(conn, wid, pid, qty)
         move(conn, pid, "receipt", qty, 0, "receipt", rid, ("%s · %s" % (supplier_ref, batch_no)) if supplier_ref else batch_no,
@@ -305,8 +377,9 @@ def adjust_stock(conn, actor, product_id, delta, note=None, batch_id=None, wareh
 
 def restock_units(conn, product_id, item_batches, qty, ref_id, by):
     """Put returned units back on the shelf: into the batches they were picked from (oldest pick first), the rest unbatched.
-    `item_batches` are invoice_item_batches rows. Caller guarantees qty is within what was sold."""
-    left = qty
+    `item_batches` are invoice_item_batches rows. Caller guarantees qty is within what was sold.
+    Returns what the goods cost, to the penny."""
+    left, value = qty, 0
     back_to = {}
     for ib in item_batches:
         if left <= 0:
@@ -323,6 +396,7 @@ def restock_units(conn, product_id, item_batches, qty, ref_id, by):
             b = conn.execute("SELECT warehouse_id FROM stock_batches WHERE id=?", (ib["batch_id"],)).fetchone()
             back_to[b["warehouse_id"]] = back_to.get(b["warehouse_id"], 0) + take
         left -= take
+        value += take * (ib["unit_cost_p"] or 0)
     balance(conn, product_id)
     wh.sync(conn, product_id)
     for wid, q in back_to.items():
@@ -331,6 +405,7 @@ def restock_units(conn, product_id, item_batches, qty, ref_id, by):
         wh.add(conn, wh.default_id(conn), product_id, qty - sum(back_to.values()))
     conn.execute("UPDATE inventory_balances SET on_hand=on_hand+? WHERE product_id=?", (qty, product_id))
     move(conn, product_id, "return", qty, 0, "credit_note", ref_id, None, by)
+    return value
 
 
 # ---- expiry of a product ----------------------------------------------------

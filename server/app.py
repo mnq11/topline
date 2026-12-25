@@ -160,10 +160,10 @@ def r_landing(c):
     cats = []
     for cat in rows(c.conn.execute(
             """SELECT c.id, c.slug, c.group_slug, c.name_en, c.name_ar, COUNT(p.id) AS n
-               FROM categories c JOIN products p ON p.category_id=c.id AND p.active=1
+               FROM categories c JOIN products p ON p.category_id=c.id AND p.active=1 AND p.root_id IS NULL
                GROUP BY c.id ORDER BY c.sort""")):
         items = rows(c.conn.execute(
-            "SELECT sku, name, name_ar, pack_desc, image FROM products WHERE category_id=? AND active=1 AND image IS NOT NULL ORDER BY sort, name LIMIT 8", (cat["id"],)))
+            "SELECT sku, name, name_ar, pack_desc, image FROM products WHERE category_id=? AND active=1 AND root_id IS NULL AND image IS NOT NULL ORDER BY sort, name LIMIT 8", (cat["id"],)))
         if items:
             cat.pop("id")
             cat["lead"] = items[0]
@@ -446,6 +446,10 @@ def r_create_product(c):
     with tx(c.conn):
         pid = catalog.save_product(c.conn, c.body)
         _product_barcodes(c, pid)
+        if "units" in c.body:
+            catalog.save_units(c.conn, c.account, pid, c.body["units"])
+        else:
+            catalog.sync_units(c.conn, pid)
         db.log_event(c.conn, c.account["id"], "product.create", "product", pid)
     inventory.check_batches(c.conn)
     return ({"id": pid}, 201)
@@ -459,6 +463,10 @@ def r_update_product(c):
             raise ApiError(404, "product_not_found", "Product not found")
         catalog.save_product(c.conn, c.body, pid)
         _product_barcodes(c, pid)
+        if "units" in c.body:
+            catalog.save_units(c.conn, c.account, pid, c.body["units"])
+        else:
+            catalog.sync_units(c.conn, pid)
         db.log_event(c.conn, c.account["id"], "product.update", "product", pid)
     inventory.check_batches(c.conn)
     return {"id": pid}
@@ -2228,7 +2236,7 @@ def r_visibility(c):
     own_hidden = catalog.hidden_product_ids(c.conn, c.account) if c.account["role"] == "distributor" else set()
     prods = [p for p in rows(c.conn.execute(
         """SELECT p.id, p.sku, p.name, cat.slug AS category, cat.name_en AS category_en, cat.name_ar AS category_ar
-           FROM products p JOIN categories cat ON cat.id=p.category_id WHERE p.active=1 ORDER BY cat.sort, p.sort, p.name"""))
+           FROM products p JOIN categories cat ON cat.id=p.category_id WHERE p.active=1 AND p.root_id IS NULL ORDER BY cat.sort, p.sort, p.name"""))
         if p["id"] not in own_hidden]
     return {"hidden": hidden, "products": prods}
 

@@ -269,7 +269,7 @@ class TestPricingSheet(Base):
         data = pricing.build_template(self.conn, blank=True)
         self.assertTrue(zipfile.ZipFile(io.BytesIO(data)).testzip() is None)
         grid = xlsxio.read_xlsx(data, "Products")
-        self.assertEqual(len(grid) - 1, 157)
+        self.assertEqual(len(grid) - 1, self.conn.execute("SELECT COUNT(*) FROM products").fetchone()[0])
         idx = grid[0].index("Customer price £ (ex VAT)")
         self.assertTrue(all(r[idx] in (None, "") for r in grid[1:]))        # nothing prefilled that could be imported by accident
         # the template itself re-imports as "nothing to change"

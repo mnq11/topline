@@ -7,7 +7,7 @@ import receivables
 from catalog import active_rules, effective_price, hidden_product_ids
 from db import (MAX_LINE_QTY, whole, ApiError, date_plus, get_setting, log_event, notify_many, now_iso, one, plus, rows,
                 set_code, today, tx)
-from inventory import allocate_backorders, balance, consume_stock, move
+from inventory import allocate_backorders, balance, consume_stock, ensure, move
 from inventory import held as inv_held
 
 
@@ -63,7 +63,7 @@ def get_order(conn, rid, actor=None):
     if not r:
         raise ApiError(404, "order_not_found", "Order not found")
     r["items"] = rows(conn.execute(
-        """SELECT i.*, p.name, p.sku, p.sale_unit, p.pack_desc FROM reservation_items i
+        """SELECT i.*, p.name, p.sku, p.sale_unit, p.pack_desc, p.root_id FROM reservation_items i
            JOIN products p ON p.id=i.product_id WHERE i.reservation_id=? ORDER BY i.id""", (rid,)))
     r["backorders"] = rows(conn.execute(
         """SELECT b.*, p.name, p.sku FROM backorders b JOIN products p ON p.id=b.product_id
@@ -202,6 +202,8 @@ def create_reservation(conn, actor, customer_id, items, note=None, idem=None, ov
             order_value += line_net + line_vat(line_net, p["vat_rate"], vat_enabled)
             bal = balance(conn, pid)
             avail = max(bal["on_hand"] - bal["reserved"] - inv_held(conn, pid), 0)
+            if avail < qty and p["source_id"]:                  # open a carton (sack ...) for the pieces that are missing
+                avail = ensure(conn, pid, qty, actor["id"])
             hold, over = min(qty, avail), qty - min(qty, avail)
             conn.execute(
                 """INSERT INTO reservation_items(reservation_id,product_id,qty_requested,qty_reserved,unit_price_p,vat_rate,disc_kind,disc_value)
@@ -417,17 +419,17 @@ def convert_to_invoice(conn, actor, rid):
             conn.execute("INSERT INTO invoice_charges(invoice_id,kind,description,net_p,vat_rate,vat_p) VALUES(?,?,?,?,?,?)",
                          (iid, ch["kind"], ch["description"] or linecalc.CHARGE_LABEL[ch["kind"]], ch["amount_p"], ch["vat_rate"] if enabled else 0, ch["vat_p"]))
         for i, net, v in calc:
-            desc = i["name"] + ((" — " + i["pack_desc"]) if i["pack_desc"] else "") + (" (per %s)" % i["sale_unit"] if i["sale_unit"] not in ("carton", "sack", "box") else "")
+            desc = i["name"] + ((" — " + i["pack_desc"]) if i["pack_desc"] else "") + (" (per %s)" % i["sale_unit"] if i["sale_unit"] not in ("carton", "sack", "box") and not i["root_id"] else "")
             picks = consume_stock(conn, i["product_id"], i["qty_reserved"])     # FEFO, before on_hand changes
             cogs = sum(q * (c or 0) for _, q, c, _w in picks)
             known = all(c is not None for _, _, c, _w in picks)
             dunit, dprofit = profits.line(conn, dist, drules, i["product_id"], i["qty_requested"], i["qty_reserved"], net) if dist else (None, 0)
             icur = conn.execute(
-                """INSERT INTO invoice_items(invoice_id,product_id,description,qty,unit_price_p,vat_rate,line_net_p,line_vat_p,unit_cost_p,disc_kind,disc_value,disc_p,dist_unit_p,dist_profit_p)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO invoice_items(invoice_id,product_id,description,qty,unit_price_p,vat_rate,line_net_p,line_vat_p,unit_cost_p,disc_kind,disc_value,disc_p,dist_unit_p,dist_profit_p,cost_total_p)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (iid, i["product_id"], desc, i["qty_reserved"], i["unit_price_p"], i["vat_rate"] if enabled else 0, net, v,
                  (cogs + i["qty_reserved"] // 2) // i["qty_reserved"] if known else None,
-                 i["disc_kind"], i["disc_value"], i["disc_p"], dunit, dprofit))
+                 i["disc_kind"], i["disc_value"], i["disc_p"], dunit, dprofit, cogs))
             for bid, q, c, w in picks:
                 conn.execute("INSERT INTO invoice_item_batches(invoice_item_id,batch_id,qty,unit_cost_p,warehouse_id) VALUES(?,?,?,?,?)",
                              (icur.lastrowid, bid, q, c, w))

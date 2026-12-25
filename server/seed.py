@@ -140,6 +140,11 @@ def seed_demo(conn):
                              (p["id"], 10, int(p["base_price_p"] * 0.95) // 5 * 5, "10+ cartons", now))
                 conn.execute("INSERT INTO price_rules(product_id,min_qty,unit_price_p,label,created_at) VALUES(?,?,?,?,?)",
                              (p["id"], 40, int(p["base_price_p"] * 0.93) // 5 * 5, "Pallet offer", now))
+        import catalog
+        by_sku = {p["sku"]: p["id"] for p in prods}
+        for sku, units in (("EN-001", [("piece", 24, 69, 62)]), ("SC-015", [("kg", 60, 195, 178), ("half_kg", 120, 105, 96)])):
+            if sku in by_sku:                                # one product, several sale units
+                catalog.save_units(conn, {"id": admin}, by_sku[sku], [{"sale_unit": u, "qty": q, "price_p": a, "dist_price_p": d, "barcode": barcodes.with_check("50609%07d" % (by_sku[sku] * 100 + q))} for u, q, a, d in units])
         for p in prods[:3]:
             conn.execute("""INSERT INTO price_rules(product_id,account_id,min_qty,unit_price_p,valid_from,valid_to,label,created_at)
                             VALUES(?,?,?,?,?,?,?,?)""",

@@ -171,3 +171,11 @@ A 3D turntable was tried and dropped: a single front photo cannot give a true ba
 - **Expiry** — `products.expiry_date` is typed on the form; the catalogue shows the nearest date among it and the received batches (`inventory.expiry_map`). Staff and distributors always see it, customers only with the setting `show_expiry_customers`.
 - **Reminders** — administrators and the store are told once when an item enters the alert window (`expiry_alert_days`) and once when it expires; more than three at a time come as one message.
 - **Name** — Topline Wholesale Group Ltd. The logo files carry the new line; the earlier ones are in `docs/brand-original/`.
+
+## Several sale units per product (migration 021)
+
+- **Model** — each further unit (piece, kilo, half kilo ...) is a product row with `root_id` (the main product), `root_qty` (how many in the main unit), `source_id` and `source_qty` (the next larger unit it is opened from). It has its own price, distributor price, rules, barcode and stock; name, category, picture, VAT and visibility follow the main product (`catalog.save_units`, `catalog.sync_units`). The main unit must be the largest. A unit removed from the form is switched off, not deleted.
+- **Opening stock** — `inventory.ensure` opens only as many cartons as an order, a till sale or a waiting order needs (`stock_movements.type = 'unpack'`). Opened batches keep batch number, expiry date and warehouse, and their cost adds up to the carton's cost exactly, so the ledger does not move. Pieces are not packed back into cartons.
+- **Fractions** — quantities stay whole numbers: 2.5 kg is 2 × kg and 1 × half kg (`half_kg`, `quarter_kg`, `g100`).
+- **Cost of a line** — `invoice_items.cost_total_p` and `credit_note_items.cost_total_p` hold the exact cost of a line picked from batches of different cost.
+- **Recalls** and quarantine cover the pieces opened from the batch. Replenishment counts pieces sold as part of the carton.

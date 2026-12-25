@@ -254,11 +254,11 @@ def data_quality(conn):
     t = today()
     checks = [
         check("price_unconfirmed", "warn", "SELECT sku, name FROM products WHERE active=1 AND price_confirmed=0 ORDER BY sku"),
-        check("no_barcode", "info", "SELECT sku, name FROM products WHERE active=1 AND (barcode IS NULL OR barcode='') ORDER BY sku"),
-        check("no_image", "info", "SELECT sku, name FROM products WHERE active=1 AND (image IS NULL OR image='') ORDER BY sku"),
+        check("no_barcode", "info", "SELECT sku, name FROM products WHERE active=1 AND root_id IS NULL AND (barcode IS NULL OR barcode='') ORDER BY sku"),
+        check("no_image", "info", "SELECT sku, name FROM products WHERE active=1 AND root_id IS NULL AND (image IS NULL OR image='') ORDER BY sku"),
         check("no_cost", "warn", "SELECT sku, name FROM products WHERE active=1 AND (cost_p IS NULL OR cost_p=0) ORDER BY sku"),
         check("below_cost", "bad", "SELECT sku, name, base_price_p, cost_p FROM products WHERE active=1 AND cost_p>0 AND base_price_p<cost_p ORDER BY sku"),
-        check("no_carton_units", "info", "SELECT sku, name FROM products WHERE active=1 AND units_per_carton IS NULL ORDER BY sku"),
+        check("no_carton_units", "info", "SELECT sku, name FROM products WHERE active=1 AND root_id IS NULL AND units_per_carton IS NULL ORDER BY sku"),
         check("expired_in_stock", "bad", "SELECT p.sku, p.name, sb.batch_no, sb.expiry_date, sb.qty_remaining FROM stock_batches sb JOIN products p ON p.id=sb.product_id WHERE sb.qty_remaining>0 AND sb.expiry_date<?", (t,)),
         check("batches_vs_balance", "warn", """SELECT p.sku, p.name, b.on_hand, (SELECT COALESCE(SUM(qty_remaining),0) FROM stock_batches WHERE product_id=p.id) AS batches
                                               FROM inventory_balances b JOIN products p ON p.id=b.product_id WHERE (SELECT COUNT(*) FROM stock_batches WHERE product_id=p.id)>0

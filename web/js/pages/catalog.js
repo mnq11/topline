@@ -4,7 +4,7 @@ import { cartLines, saveCart, setQty, qtyOf } from '../cart.js';
 import { scanProducts, openScanner } from '../scanner.js';
 import { bigPicture } from '../zoompic.js';
 import { api, errMsg } from '../api.js';
-import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, toast, modal, debounce, empty, CAT_EMOJI, catName, customerLabel, spinner, clear, table, fmtDate, UNITS } from '../ui.js';
+import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, toast, modal, debounce, empty, CAT_EMOJI, catName, customerLabel, spinner, clear, table, fmtDate, UNITS, setProductImages } from '../ui.js';
 
 // nearest date of the stock on sale: a warning when it is close, plain text otherwise
 function expiry(p) {
@@ -34,6 +34,7 @@ export default async function (view, params, ctx) {
   const customers = staff ? await api.get('/accounts?role=customer&status=active') : [];
   const st = { q: '', cat: 'all', inactive: false };
   let products = [];
+  const units = new Map(), chosen = new Map();              // main product -> its further units; main product -> the unit picked on its card
   const grid = h('div', { class: 'products' });
   const chipsBox = h('div', { class: 'chips' });
   const info = h('div', { class: 'muted small' });
@@ -44,22 +45,29 @@ export default async function (view, params, ctx) {
     if (rawMode()) {
       const rows = await api.get('/admin/products');
       products = rows.map(r => Object.assign(r, { category: r.category_slug, unit_price_p: r.base_price_p, tiers: [],
-        available: (r.on_hand || 0) - (r.reserved || 0), availability: availability((r.on_hand || 0) - (r.reserved || 0)) }));
+        available: (r.on_hand || 0) - (r.reserved || 0) }));
+      const by = new Map(products.map(p => [p.id, p])), own = new Map(products.map(p => [p.id, Math.max(p.available, 0)]));
+      const free = p => own.get(p.id) + (p.source_id && by.has(p.source_id) ? free(by.get(p.source_id)) * p.source_qty : 0);      // pieces still inside unopened cartons count
+      products.forEach(p => { if (p.source_id) p.available = free(p); p.availability = availability(p.available); });
     } else {
       products = await api.get('/products' + (asId ? '?for_account_id=' + asId : ''));
     }
-    draw();
+    setProductImages(products); draw();
   }
 
   function draw() {
     const q = st.q.trim().toLowerCase();
-    const list = products.filter(p => (st.inactive || p.active !== 0) && (st.cat === 'all' || (st.cat === 'soon' ? dueSoon(p) : p.category === st.cat)) &&
-      (!q || [p.name, p.sku, p.name_ar, p.barcode, p.carton_barcode].some(x => String(x || '').toLowerCase().includes(q))));
+    // the further sale units of a product stand on its card; alone only when the main product is not shown to this viewer
+    const shown = new Map(products.map(p => [p.id, p])); units.clear();
+    products.filter(p => p.root_id && shown.has(p.root_id) && p.active !== 0).forEach(p => units.set(p.root_id, [...(units.get(p.root_id) || []), p].sort((a, b) => a.root_qty - b.root_qty)));
+    const main = products.filter(p => !(p.root_id && shown.has(p.root_id)));
+    const list = main.filter(p => (st.inactive || p.active !== 0) && (st.cat === 'all' || (st.cat === 'soon' ? dueSoon(p) : p.category === st.cat)) &&
+      (!q || [p, ...(units.get(p.id) || [])].some(u => [u.name, u.sku, u.name_ar, u.barcode, u.carton_barcode].some(x => String(x || '').toLowerCase().includes(q)))));
     if (st.cat === 'soon') list.sort((a, b) => a.expiry_date.localeCompare(b.expiry_date));
-    const soon = products.filter(p => p.active !== 0 && dueSoon(p)).length;
+    const soon = main.filter(p => p.active !== 0 && dueSoon(p)).length;
     const cats = new Map();
-    products.filter(p => st.inactive || p.active !== 0).forEach(p => { const c = cats.get(p.category) || { n: 0, p }; c.n++; cats.set(p.category, c); });
-    clear(chipsBox).append(h('button', { class: 'chip ' + (st.cat === 'all' ? 'on' : ''), onclick: () => { st.cat = 'all'; draw(); } }, t('common.all'), h('span', { class: 'n' }, products.length)),
+    main.filter(p => st.inactive || p.active !== 0).forEach(p => { const c = cats.get(p.category) || { n: 0, p }; c.n++; cats.set(p.category, c); });
+    clear(chipsBox).append(h('button', { class: 'chip ' + (st.cat === 'all' ? 'on' : ''), onclick: () => { st.cat = 'all'; draw(); } }, t('common.all'), h('span', { class: 'n' }, main.length)),
       ...(soon ? [h('button', { class: 'chip ' + (st.cat === 'soon' ? 'on' : ''), onclick: () => { st.cat = 'soon'; draw(); } }, '⏳ ' + t('exp.soon'), h('span', { class: 'n' }, soon))] : []),
       ...[...cats.entries()].map(([slug, c]) => h('button', { class: 'chip ' + (st.cat === slug ? 'on' : ''), onclick: () => { st.cat = slug; draw(); } }, (CAT_EMOJI[slug] || '') + ' ' + catName(c.p), h('span', { class: 'n' }, c.n))));
     info.textContent = t('cat.count', { n: list.length });
@@ -78,13 +86,17 @@ export default async function (view, params, ctx) {
       h('div', {}, badge('avail', p.availability))) });
   }
 
-  function card(p) {
+  function card(root) {
+    const more = units.get(root.id) || [], all = [root, ...more];
+    const p = all.find(u => u.id === chosen.get(root.id)) || root;
+    const pick = more.length ? h('div', { class: 'units', role: 'group', 'aria-label': t('un.pick') }, all.map(u => h('button', { type: 'button', class: 'unit' + (u === p ? ' on' : ''), 'aria-pressed': String(u === p),
+      onclick: () => { chosen.set(root.id, u.id); const next = card(root); el.replaceWith(next); next.querySelector('.unit.on').focus({ preventScroll: true }); } }, t('unit.' + u.sale_unit), h('b', { dir: 'ltr' }, money(u.unit_price_p)), qtyOf(u) ? h('i', { class: 'num' }, qtyOf(u)) : null))) : null;
     const showAvail = staff && p.available !== undefined;
     const tiers = (p.tiers || []).map(x => h('span', { class: 'tier' }, `${x.min_qty}+ → ${money(x.unit_price_p)}`));
-    return h('div', { class: 'prod' + (p.active === 0 ? ' off' : '') },
+    const el = h('div', { class: 'prod' + (p.active === 0 ? ' off' : '') },
       productImage(p, () => quickView(p)),
       h('div', { class: 'body' },
-        h('div', { class: 'name' }, p.name), h('div', { class: 'pack' }, p.pack_desc || (p.units_per_carton ? p.units_per_carton + ' pcs' : '')), expiry(p),
+        h('div', { class: 'name' }, root.name), h('div', { class: 'pack', style: p !== root && getLang() === 'ar' ? { direction: 'rtl' } : {} }, p !== root ? t('un.per', { n: p.root_qty, unit: t('unit.' + p.sale_unit), main: t('unit.' + root.sale_unit) }) : p.pack_desc || (p.units_per_carton ? p.units_per_carton + ' pcs' : '')), expiry(p), pick,
         h('div', { class: 'price' }, money(p.unit_price_p), ' ', h('small', {}, '/ ' + t('unit.' + p.sale_unit))),
         p.price_source && p.price_source !== 'base' ? h('div', {}, pill(p.price_label === 'Distributor price' ? t('dp.distPrice') : p.price_label || t('cat.special'), 'info')) : null,
         tiers.length ? h('div', { class: 'tiers' }, tiers) : null,
@@ -92,10 +104,11 @@ export default async function (view, params, ctx) {
         h('div', { class: 'foot' }, badge('avail', p.availability), showAvail ? h('span', { class: 'muted small num' }, t('cat.available', { n: p.available })) : null),
         p.active !== 0 ? stepper(p, (n, before) => inCart(p, n, before), { addButton: true }) : null,
         staff ? h('div', { class: 'row' },
-          rawMode() ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => editProduct(p) }) : null,
+          rawMode() ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => editProduct(root) }) : null,
           rawMode() ? btn(t('dp.pricesBtn'), { small: true, icon: 'pricing', onclick: () => adminPrices(p) }) : null,
           role === 'distributor' ? btn(t('common.edit'), { small: true, icon: 'edit', onclick: () => distributorEdit(p) }) : null,
           p.active === 0 ? pill(t('cat.inactive'), 'bad') : null) : null));
+    return el;
   }
 
   const goCart = h('button', { class: 'btn primary cartfab', type: 'button', onclick: () => ctx.nav('cart') });
@@ -121,9 +134,9 @@ export default async function (view, params, ctx) {
       rows.length ? [h('div', { class: 'row' }, h('span', {}, t('dp.sameForAll')), h('div', { style: { width: '120px' } }, all), btn(t('dp.fill'), { small: true, onclick: () => rows.forEach(r => { r.el.value = all.value; }) })),
         table([{ label: t('ord.customer'), render: r => h('span', {}, r.c.name, r.c.other_rules ? h('div', { class: 'muted tiny' }, t('dp.otherRules', { n: r.c.other_rules, price: money(r.c.effective_p) })) : null) },
           { label: t('dp.normal'), render: r => money(r.c.normal_p), align: 'end' }, { label: t('dp.special') + ' £', render: r => r.el, align: 'end' }], rows)] : h('div', { class: 'notice' }, t('dp.noCustomers')),
-      h('h3', {}, t('dp.details')), h('div', { class: 'grid g2' }, lab('name', t('inv.product'), h('input', { value: pr.name, dir: 'ltr' })), lab('name_ar', t('dp.nameAr'), h('input', { value: v(pr.name_ar), dir: 'rtl' })),
+      p.root_id ? lab('min_order_qty', t('cat.minOrder'), h('input', { type: 'number', min: 1, value: pr.min_order_qty, dir: 'ltr' })) : [h('h3', {}, t('dp.details')), h('div', { class: 'grid g2' }, lab('name', t('inv.product'), h('input', { value: pr.name, dir: 'ltr' })), lab('name_ar', t('dp.nameAr'), h('input', { value: v(pr.name_ar), dir: 'rtl' })),
         lab('pack_desc', t('cat.pack'), h('input', { value: v(pr.pack_desc), dir: 'ltr' })), lab('units_per_carton', t('cat.unitsPerCarton'), h('input', { type: 'number', min: 1, value: v(pr.units_per_carton), dir: 'ltr' })),
-        lab('min_order_qty', t('cat.minOrder'), h('input', { type: 'number', min: 1, value: pr.min_order_qty, dir: 'ltr' }))), h('div', { class: 'muted small' }, t('dp.detailsHelp'))),
+        lab('min_order_qty', t('cat.minOrder'), h('input', { type: 'number', min: 1, value: pr.min_order_qty, dir: 'ltr' }))), h('div', { class: 'muted small' }, t('dp.detailsHelp'))]),
       footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('common.save'), { kind: 'primary', onclick: async () => {
         const prices = rows.map(r => ({ account_id: r.c.id, unit_price_p: r.el.value.trim() ? poundsToPence(r.el.value) : null }));
         if (prices.some(x => Number.isNaN(x.unit_price_p))) return toast(t('err.invalid_price'), 'bad');
@@ -183,7 +196,30 @@ export default async function (view, params, ctx) {
     const codes = h('div', { class: 'stack' }, h('h3', {}, t('bc.title')), h('div', { class: 'muted small' }, t('bc.help')),
       h('div', { class: 'grid g2' }, code('barcode', t('wo.barcodeUnit'), t('bc.unitHint')), code('carton_barcode', t('wo.barcodeCarton'), t('wo.cartonHint'))));
     f.active = h('input', { type: 'checkbox', checked: p ? p.active !== 0 : true });
-    body.append(basic, codes, h('label', { class: 'check' }, f.active, t('cat.activeLabel')));
+    // further sale units: each with its own price and barcode, opened from the stock of the main unit
+    const unitBox = h('div', {}), unitRows = [], mainUnit = () => t('unit.' + f.sale_unit.value);
+    const KG = { half_kg: 2, quarter_kg: 4, g100: 10 };
+    const addUnit = u => {
+      const unit = h('select', {}, UNITS.map(x => h('option', { value: x, selected: x === u.sale_unit }, t('unit.' + x))));
+      const qty = h('input', { type: 'number', min: 2, value: v(u.root_qty), dir: 'ltr', inputmode: 'numeric' }), qtyLabel = h('span', {});
+      const price = h('input', { value: u.base_price_p != null ? penceToPounds(u.base_price_p) : '', inputmode: 'decimal', dir: 'ltr' });
+      const dist = h('input', { value: u.dist_price_p != null ? penceToPounds(u.dist_price_p) : '', inputmode: 'decimal', dir: 'ltr' });
+      const bc = h('input', { value: v(u.barcode), dir: 'ltr', autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') e.preventDefault(); } });
+      const relabel = () => { qtyLabel.textContent = t('un.howMany', { unit: t('unit.' + unit.value), main: mainUnit() }); };
+      const guess = () => { if (!qty.value) { if (unit.value === 'piece') qty.value = f.units_per_carton.value; else if (KG[unit.value] && f.sale_unit.value === 'kg') qty.value = KG[unit.value]; } relabel(); };
+      unit.addEventListener('change', guess); f.sale_unit.addEventListener('change', relabel); guess();
+      const read = () => { const m = openScanner({ title: t('un.barcode'), onCode: c => { bc.value = c; m.close(); } }); };
+      const row = h('div', { class: 'unitRow' }, h('label', { class: 'f' }, t('un.unit'), unit), h('label', { class: 'f' }, qtyLabel, qty), h('label', { class: 'f' }, t('un.price') + ' £', price), h('label', { class: 'f' }, t('dp.distPrice') + ' £', dist),
+        h('label', { class: 'f' }, t('un.barcode'), bc), h('div', { class: 'row nw' }, h('button', { class: 'iconbtn', type: 'button', title: t('scan.open'), 'aria-label': t('scan.open'), onclick: read }, svg('scan')),
+          h('button', { class: 'iconbtn', type: 'button', title: t('common.delete'), 'aria-label': t('common.delete'), onclick: () => { row.remove(); unitRows.splice(unitRows.indexOf(entry), 1); } }, svg('trash'))));
+      const entry = { get: () => ({ sale_unit: unit.value, qty: +qty.value, price_p: poundsToPence(price.value), dist_price_p: dist.value.trim() ? poundsToPence(dist.value) : null, barcode: bc.value }) };
+      unitRows.push(entry); unitBox.append(row);
+    };
+    (p ? products.filter(u => u.root_id === p.id && u.active !== 0).sort((a, b) => a.root_qty - b.root_qty) : []).forEach(addUnit);
+    const unitSec = p && p.root_id ? null : h('div', { class: 'stack' }, h('div', { class: 'row between' }, h('h3', {}, t('un.title')), btn(t('un.add'), { small: true, icon: 'plus', onclick: () => {
+      const used = [f.sale_unit.value, ...unitRows.map(r => r.get().sale_unit)]; addUnit({ sale_unit: (f.sale_unit.value === 'kg' ? ['half_kg', 'quarter_kg'] : f.sale_unit.value === 'sack' ? ['kg', 'half_kg'] : ['piece']).concat(UNITS).find(x => !used.includes(x)) }); } })),
+      h('div', { class: 'muted small' }, t('un.help')), unitBox);
+    body.append(basic, unitSec || '', codes, h('label', { class: 'check' }, f.active, t('cat.activeLabel')));
 
     const ruleBox = h('div', {});
     const ruleRows = [];
@@ -218,6 +254,11 @@ export default async function (view, params, ctx) {
             units_per_carton: f.units_per_carton.value, vat_rate: f.vat_rate.value, min_order_qty: f.min_order_qty.value, notes: f.notes.value, active: f.active.checked ? 1 : 0, image: p && p.image,
             expiry_date: f.expiry_date.value, barcode: f.barcode.value, carton_barcode: f.carton_barcode.value };
           if (!(data.base_price_p >= 0)) throw Object.assign(new Error('x'), { status: 400, code: 'invalid_price' });
+          if (unitSec) {
+            data.units = unitRows.map(r => r.get());
+            if (data.units.some(u => !(u.qty >= 2))) throw Object.assign(new Error('x'), { status: 400, code: 'invalid_unit_qty' });
+            if (data.units.some(u => !(u.price_p > 0) || Number.isNaN(u.dist_price_p))) throw Object.assign(new Error('x'), { status: 400, code: 'invalid_price' });
+          }
           let id = p && p.id;
           if (isNew) { Object.assign(data, { sku: f.sku.value, category: f.category.value }); id = (await api.post('/admin/products', data)).id; }
           else await api.put('/admin/products/' + id, data);

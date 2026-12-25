@@ -2,6 +2,7 @@
 import os
 from html import escape as e
 
+import catalog
 from db import today
 from exports import CSS, money
 
@@ -27,6 +28,7 @@ body{background:#dfe5e1}
 .sq .pk{font-size:10.5px;line-height:1.25;color:#5b6660;white-space:nowrap;overflow:hidden}.c4 .sq .pk{font-size:9px}
 .sq .ex{font-size:10px;line-height:1.2;font-weight:700;color:#8a5a00;white-space:nowrap}.c4 .sq .ex{font-size:8.5px}
 .sq:has(.ex) .nm{font-size:11.5px}.c4 .sq:has(.ex) .nm{font-size:9.5px}.sq:has(.ex) .pr{font-size:16px}.c4 .sq:has(.ex) .pr{font-size:13px}
+.sq .al{font-size:10px;line-height:1.2;color:#37453d;white-space:nowrap;overflow:hidden}.c4 .sq .al{font-size:8.5px}.sq:has(.al) .pr{font-size:15px}.c4 .sq:has(.al) .pr{font-size:12.5px}.sq:has(.al) .nm{font-size:11.5px;max-height:1.2em}.c4 .sq:has(.al) .nm{font-size:9.5px}
 .sq .pr{font-weight:900;font-size:19px;color:#0c773f;line-height:1.1;white-space:nowrap}.c4 .sq .pr{font-size:15px}
 .sq .pr small{font-size:10px;font-weight:500;color:#5b6660}.sq .pr s{font-size:11px;font-weight:500;color:#5b6660;margin-left:4px}
 .cv{display:flex;flex-direction:column;justify-content:center;gap:10mm;padding:0 22mm}
@@ -101,6 +103,12 @@ def catalog_html(products, categories, st, target, cols=3, breaks=True, dividers
     standard: {product id: standard price}, printed crossed out where this customer pays less. Pages are laid out here in millimetres
     (not left to the browser), so a card or a heading is never cut by a page edge."""
     cols = 4 if cols == 4 else 3
+    shown, also = {p["id"] for p in products}, {}
+    for p in products:
+        if p.get("root_id") in shown:
+            also.setdefault(p["root_id"], []).append(p)
+    products = [p for p in products if p.get("root_id") not in shown]
+    unit = lambda p: catalog.SALE_UNITS.get(p["sale_unit"], (p["sale_unit"],))[0]
     pages = paginate(products, categories, cols, breaks or bool(dividers), dividers)
     mark = "<img src='/media/brand/logo.png' alt='Topline'>"               # a link, not embedded: it stands on every page
     vat = "Prices in GBP, excluding VAT" if st.get("vat_registered") == "1" else "Prices in GBP"
@@ -121,8 +129,9 @@ def catalog_html(products, categories, st, target, cols=3, breaks=True, dividers
                 img = "<img src='%s' alt=''>" % e(p["image"]) if p.get("image") else ""
                 std = (standard or {}).get(p["id"])
                 pack = p.get("pack_desc") or ("%d pcs" % p["units_per_carton"] if p.get("units_per_carton") else "")
-                out.append("<div class='sq'><div class='ph'>%s</div><div class='tx'><div class='nm'>%s</div><div class='pk'>%s</div>%s<div class='pr'>%s <small>/ %s</small>%s</div></div></div>" % (
-                    img, e(p["name"]), e(pack), "<div class='ex'>Expiry: %s</div>" % _date(p["expiry_date"]) if p.get("expiry_date") else "", money(p["unit_price_p"]), e(p["sale_unit"]), "<s>%s</s>" % money(std) if std and std > p["unit_price_p"] else ""))
+                out.append("<div class='sq'><div class='ph'>%s</div><div class='tx'><div class='nm'>%s</div><div class='pk'>%s</div>%s<div class='pr'>%s <small>/ %s</small>%s</div>%s</div></div>" % (
+                    img, e(p["name"]), e(pack), "<div class='ex'>Expiry: %s</div>" % _date(p["expiry_date"]) if p.get("expiry_date") else "", money(p["unit_price_p"]), e(unit(p)), "<s>%s</s>" % money(std) if std and std > p["unit_price_p"] else "",
+                    "<div class='al'>%s</div>" % " &middot; ".join("<b>%s</b> / %s" % (money(x["unit_price_p"]), e(unit(x))) for x in also[p["id"]]) if p["id"] in also else ""))
             out.append("</div>")
         out.append("<div class='ft'><span>%s</span><span>%s</span><span>%d / %d</span></div></section>" % (e(st.get("company_phone", "")), vat, n, len(pages) + 1))
     out.append("</body></html>")

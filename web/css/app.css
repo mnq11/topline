@@ -147,6 +147,8 @@ label.f .hint{font-weight:400;color:var(--muted)}
 .notif{display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid #edf1ee;align-items:flex-start;cursor:pointer}.notif:last-child{border:0}
 .notif.unread{background:var(--g50)}.notif .ic{width:36px;height:36px;border-radius:50%;background:var(--g100);display:grid;place-items:center;flex:none}
 .notif .ic.warn{background:var(--warn-bg)}.notif .ic.bad{background:var(--bad-bg)}
+.unitRow{display:grid;grid-template-columns:1fr 1.3fr .8fr .9fr 1.3fr auto;gap:8px;align-items:end;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+.units{display:flex;flex-wrap:wrap;gap:6px}.unit{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;font:inherit;font-size:12.5px;cursor:pointer;color:inherit}.unit.on{border-color:var(--g800);background:var(--g50);box-shadow:inset 0 0 0 1px var(--g800)}.unit i{font-style:normal;background:var(--g800);color:#fff;border-radius:9px;padding:0 6px;font-size:11px}
 .ruleRow{display:grid;grid-template-columns:1.1fr .7fr .8fr 1fr 1fr 1fr auto;gap:8px;align-items:end;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
 .pickgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 14px;max-height:50vh;overflow:auto;padding:4px}
 .pickgrid label{display:flex;gap:8px;align-items:center;font-size:13px;padding:4px;border-radius:6px}.pickgrid label:hover{background:var(--g50)}.pickgrid input{width:auto;min-height:0}
@@ -183,7 +185,7 @@ progress{width:100%;height:10px;accent-color:var(--g700);margin-top:6px}
   .tbl.cards td::before{content:attr(data-label);color:var(--muted);font-size:12px;font-weight:600;text-align:start}
   .tbl.cards td.nolabel::before{display:none}.tbl.cards td.nolabel{justify-content:flex-end}
   .ruleRow,.chgRow,.costRow,.g5{grid-template-columns:1fr 1fr}.costRow .gbp{padding:0 0 10px}.disc{margin-inline-start:auto}
-  .ruleRow{grid-template-columns:1fr 1fr}.kv{grid-template-columns:1fr}
+  .ruleRow,.unitRow{grid-template-columns:1fr 1fr}.kv{grid-template-columns:1fr}
   .modal-bg{align-items:end;padding:0}.modal{border-radius:16px 16px 0 0;max-height:94vh}
 }
 @media (max-width:480px){.g2,.g3,.g4{grid-template-columns:1fr}.products{grid-template-columns:1fr 1fr}}

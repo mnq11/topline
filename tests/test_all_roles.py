@@ -252,7 +252,7 @@ class TestStory(Server):
         inv = do(D, "POST", "/reservations/%d/convert-to-invoice" % order["id"])["invoice_id"]
         full = do(C, "GET", "/invoices/%d" % inv)
         self.assertEqual((full["subtotal_p"], full["vat_p"], full["total_p"]), (21500, 4300, 25800))
-        self.assertEqual([k for k in ("dist_unit_p", "dist_profit_p", "unit_cost_p") if full["items"][0].get(k) is not None], [])
+        self.assertEqual([k for k in ("dist_unit_p", "dist_profit_p", "unit_cost_p", "cost_total_p") if full["items"][0].get(k) is not None], [])
         self.assertEqual(do(D, "GET", "/invoices/%d" % inv)["items"][0]["dist_profit_p"], 1500)
         do(C, "POST", "/order-requests/%d/close" % do(C, "POST", "/order-requests", {"items": [{"product_id": p1, "qty": 1}]})["id"])
         o2 = do(D, "POST", "/reservations", {"customer_id": c1, "items": [{"product_id": p1, "qty": 1}]})["order"]["id"]
@@ -430,8 +430,8 @@ class TestStory(Server):
 
 class TestAccess(Server):
     SKIP = {"/auth/logout", "/dev/reset", "/auth/change-password", "/admin/accounts/<id>/status", "/admin/accounts/<id>/reset-password"}      # would end the test's own sessions
-    PRIVATE = {"customer": {"cost_p", "unit_cost_p", "dist_unit_p", "dist_profit_p", "margin_p", "margin_pct", "loose_cost_p", "password_hash"},
-               "distributor": {"cost_p", "unit_cost_p", "margin_p", "margin_pct", "loose_cost_p", "password_hash"}, "driver": {"cost_p", "unit_cost_p", "unit_price_p", "total_p", "password_hash"}}
+    PRIVATE = {"customer": {"cost_p", "unit_cost_p", "cost_total_p", "dist_unit_p", "dist_profit_p", "margin_p", "margin_pct", "loose_cost_p", "password_hash"},
+               "distributor": {"cost_p", "unit_cost_p", "cost_total_p", "margin_p", "margin_pct", "loose_cost_p", "password_hash"}, "driver": {"cost_p", "unit_cost_p", "unit_price_p", "total_p", "password_hash"}}
 
     def fill(self, pat, n=1):
         return re.sub(r"<(\w+)>", lambda m: {"action": "start", "slug": "tea", "kind": "suppliers", "name": "invoices", "code": "1100"}.get(m[1], str(n)), pat)

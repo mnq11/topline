@@ -161,11 +161,11 @@ def sales(conn, date_from=None, date_to=None, group="product", limit=200):
     a, b = date_from or "0000-01-01", date_to or "9999-12-31"
     sql = """SELECT %s AS k, %s AS label, SUM(s.q) AS qty, SUM(s.net) AS net_p, SUM(s.cost) AS cost_p, SUM(s.uncosted) AS uncosted, COUNT(DISTINCT s.doc) AS docs
              FROM (SELECT i.issue_date AS d, i.customer_account_id AS cu, ii.product_id AS pid, ii.qty AS q, ii.line_net_p AS net,
-                          ii.qty*COALESCE(ii.unit_cost_p,0) AS cost, CASE WHEN ii.unit_cost_p IS NULL THEN 1 ELSE 0 END AS uncosted, 'I'||i.id AS doc
+                          ii.cost_total_p AS cost, CASE WHEN ii.unit_cost_p IS NULL THEN 1 ELSE 0 END AS uncosted, 'I'||i.id AS doc
                    FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
                    UNION ALL
                    SELECT cn.issue_date, cn.customer_account_id, ci.product_id, -ci.qty, -ci.line_net_p,
-                          -(CASE WHEN cn.restocked=1 THEN ci.qty*COALESCE(ci.unit_cost_p,0) ELSE 0 END), 0, 'C'||cn.id
+                          -(CASE WHEN cn.restocked=1 THEN ci.cost_total_p ELSE 0 END), 0, 'C'||cn.id
                    FROM credit_note_items ci JOIN credit_notes cn ON cn.id=ci.credit_note_id
                    UNION ALL
                    SELECT i.issue_date, i.customer_account_id, NULL, 0, ic.net_p, 0, 0, 'I'||i.id FROM invoice_charges ic JOIN invoices i ON i.id=ic.invoice_id

@@ -8,6 +8,8 @@ import containers, expenses, inventory, purchasing, receivables, reports, seed  
 
 
 class Whole(Base):
+    also = []                      # more product ids to trade in
+
     def setUp(self):
         super().setUp()
         for t in ("price", ):                                   # start again from the plain demo data, without the fixture's direct cost edits
@@ -52,7 +54,7 @@ class Whole(Base):
 
     def trade(self, seed_no, steps):
         R, c, adm = random.Random(seed_no), self.conn, self.adm
-        prods = [r[0] for r in c.execute("SELECT p.id FROM products p JOIN inventory_balances i ON i.product_id=p.id WHERE p.active=1 ORDER BY on_hand DESC, p.id LIMIT 25")]
+        prods = [r[0] for r in c.execute("SELECT p.id FROM products p JOIN inventory_balances i ON i.product_id=p.id WHERE p.active=1 ORDER BY on_hand DESC, p.id LIMIT 25")] + self.also
         customers = [dict(r) for r in c.execute("SELECT * FROM accounts WHERE role='customer' AND status='active'")]
         dists = {d["id"]: d for d in (self.d1, self.d2)}
         sup, done = self.q("SELECT MIN(id) FROM suppliers"), collections.Counter()

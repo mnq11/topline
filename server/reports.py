@@ -67,11 +67,11 @@ def dashboard(conn, actor):
         out["low_stock"] = rows(conn.execute(
             """SELECT p.id, p.sku, p.name, b.on_hand-b.reserved-{h} AS available, b.min_level, b.backordered
                FROM inventory_balances b JOIN products p ON p.id=b.product_id
-               WHERE p.active=1 AND b.on_hand-b.reserved-{h}<=b.min_level ORDER BY b.on_hand-b.reserved-{h}, p.name LIMIT 10""".format(h=HELD_SQL)))
+               WHERE p.active=1 AND p.source_id IS NULL AND b.on_hand-b.reserved-{h}<=b.min_level ORDER BY b.on_hand-b.reserved-{h}, p.name LIMIT 10""".format(h=HELD_SQL)))
         s = one(conn.execute(
             """SELECT COALESCE(SUM(b.on_hand),0) on_hand, COALESCE(SUM(b.reserved),0) reserved,
                       COALESCE(SUM(CASE WHEN b.on_hand-b.reserved<=0 THEN 1 ELSE 0 END),0) out_of_stock,
-                      COUNT(*) products FROM inventory_balances b JOIN products p ON p.id=b.product_id WHERE p.active=1"""))
+                      COUNT(*) products FROM inventory_balances b JOIN products p ON p.id=b.product_id WHERE p.active=1 AND p.source_id IS NULL"""))
         out.update(stock=s)
         out.update(inventory_alerts(conn))
         if actor["role"] == "admin":
@@ -131,11 +131,11 @@ def margins(conn, days=30):
     inv = one(conn.execute("SELECT COALESCE(SUM(subtotal_p),0) net, COUNT(*) n FROM invoices WHERE issue_date>=?", (since,)))
     cn = one(conn.execute("SELECT COALESCE(SUM(subtotal_p),0) net FROM credit_notes WHERE issue_date>=?", (since,)))
     cogs = one(conn.execute(
-        """SELECT COALESCE(SUM(ii.qty*COALESCE(ii.unit_cost_p,0)),0) cost,
+        """SELECT COALESCE(SUM(ii.cost_total_p),0) cost,
                   COALESCE(SUM(CASE WHEN ii.unit_cost_p IS NULL THEN 1 ELSE 0 END),0) uncosted
            FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.issue_date>=?""", (since,)))
     back = one(conn.execute(
-        """SELECT COALESCE(SUM(ci.qty*COALESCE(ci.unit_cost_p,0)),0) cost FROM credit_note_items ci
+        """SELECT COALESCE(SUM(ci.cost_total_p),0) cost FROM credit_note_items ci
            JOIN credit_notes n ON n.id=ci.credit_note_id WHERE n.restocked=1 AND n.issue_date>=?""", (since,)))
     revenue = inv["net"] - cn["net"]
     cost = cogs["cost"] - back["cost"]

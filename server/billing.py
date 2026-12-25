@@ -81,10 +81,10 @@ def internal(conn, actor, iid):
 
 def after_credits(conn, inv):
     for i in inv["items"]:
-        r = conn.execute("""SELECT COALESCE(SUM(c.line_net_p),0), COALESCE(SUM(c.dist_profit_p),0), COALESCE(SUM(CASE WHEN n.restocked THEN c.qty ELSE 0 END),0)
+        r = conn.execute("""SELECT COALESCE(SUM(c.line_net_p),0), COALESCE(SUM(c.dist_profit_p),0), COALESCE(SUM(CASE WHEN n.restocked THEN c.cost_total_p ELSE 0 END),0)
                             FROM credit_note_items c JOIN credit_notes n ON n.id=c.credit_note_id WHERE c.invoice_item_id=?""", (i["id"],)).fetchone()
         i["credited_net_p"], i["credited_dist_p"] = r[0], r[1]
-        i["cost_p"] = (i["qty"] - r[2]) * (i.get("unit_cost_p") or 0)
+        i["cost_p"] = (i.get("cost_total_p") or 0) - r[2]
 
 
 def private(inv, actor):
@@ -94,6 +94,7 @@ def private(inv, actor):
     own = actor["role"] == "distributor" and inv.get("distributor_id") == actor["id"]
     for i in inv["items"]:
         i.pop("unit_cost_p", None)
+        i.pop("cost_total_p", None)
         if not own:
             i.pop("dist_unit_p", None)
             i.pop("dist_profit_p", None)
@@ -277,14 +278,15 @@ def create_credit_note(conn, actor, iid, lines, reason, restock=False, note=None
                          (cid, ch["id"], ch["description"], ch["net_p"], ch["vat_rate"], ch["vat_p"]))
         touched = set()
         for it, q, net, vat in calc:
-            conn.execute(
+            line = conn.execute(
                 """INSERT INTO credit_note_items(credit_note_id,invoice_item_id,product_id,description,qty,unit_price_p,vat_rate,
                                                  line_net_p,line_vat_p,unit_cost_p,dist_profit_p) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (cid, it["id"], it["product_id"], it["description"], q, it["unit_price_p"], it["vat_rate"], net, vat, it["unit_cost_p"],
-                 share(it["dist_profit_p"], it["credited_qty"] + q, it["qty"]) - share(it["dist_profit_p"], it["credited_qty"], it["qty"])))
+                 share(it["dist_profit_p"], it["credited_qty"] + q, it["qty"]) - share(it["dist_profit_p"], it["credited_qty"], it["qty"]))).lastrowid
             if restock:
                 picks = rows(conn.execute("SELECT * FROM invoice_item_batches WHERE invoice_item_id=? ORDER BY id", (it["id"],)))
-                restock_units(conn, it["product_id"], picks, q, cid, actor["id"])
+                value = restock_units(conn, it["product_id"], picks, q, cid, actor["id"])
+                conn.execute("UPDATE credit_note_items SET cost_total_p=? WHERE id=?", (value, line))
                 touched.add(it["product_id"])
         credited = inv["credited_p"] + net_total + vat_total
         net_due_base = inv["total_p"] - credited

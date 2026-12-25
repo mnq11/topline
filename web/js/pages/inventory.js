@@ -33,8 +33,9 @@ export default async function (view, params, ctx) {
     if (st.tab === 'receipts') return receiptsTab();
     if (st.tab === 'batches') return batchesTab();
     const q = st.q.trim().toLowerCase();
+    const free = r => r.available + (r.from_source || 0);        // pieces that can still be taken out of unopened cartons
     const rows = stock.filter(r => r.active && (!q || r.name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)) &&
-      (!st.filter || (st.filter === 'out' && r.available <= 0) || (st.filter === 'low' && r.available <= r.min_level) || (st.filter === 'backordered' && r.backordered > 0)));
+      (!st.filter || (st.filter === 'out' && free(r) <= 0) || (st.filter === 'low' && free(r) <= r.min_level) || (st.filter === 'backordered' && r.backordered > 0)));
     const chips = [['', t('common.all')], ['low', t('inv.low')], ['out', t('inv.out')], ['backordered', t('inv.withBackorders')]];
     clear(chipsBox).append(...chips.map(([v, l]) => h('button', { class: 'chip ' + (st.filter === v ? 'on' : ''), onclick: () => { st.filter = v; draw(); } }, l)));
     body.append(h('div', { class: 'card flush' }, rows.length ? table([
@@ -44,7 +45,7 @@ export default async function (view, params, ctx) {
         { label: t('inv.onHand'), render: r => st.wh ? r.wh_qty : r.on_hand, align: 'end', cls: 'num' },
         whs.length > 1 && !st.wh ? { label: t('wh.title'), render: r => !whs.some(w => r.by_warehouse[w.id]) ? '—' : h('div', { class: 'muted small', dir: 'ltr' }, whs.map(w => (r.by_warehouse[w.id] || 0) ? h('div', {}, w.code + ': ' + r.by_warehouse[w.id]) : null)) } : null,
         { label: t('inv.reserved'), render: r => r.reserved || '—', align: 'end', cls: 'num' },
-        { label: t('inv.available'), render: r => pill(r.available, r.available <= 0 ? 'bad' : r.available <= r.min_level ? 'warn' : 'ok'), align: 'end' },
+        { label: t('inv.available'), render: r => h('div', {}, pill(r.available, free(r) <= 0 ? 'bad' : free(r) <= r.min_level ? 'warn' : 'ok'), r.from_source ? h('div', { class: 'muted tiny' }, t('un.inside', { n: r.from_source })) : null), align: 'end' },
         { label: t('inv.backordered'), render: r => r.backordered ? pill(r.backordered, 'warn') : '—', align: 'end' },
         { label: t('inv.minLevel'), render: r => r.min_level, align: 'end', cls: 'num' },
         isAdmin ? { label: '', render: r => h('div', { class: 'row nw' }, btn(t('inv.adjust'), { small: true, onclick: () => adjust(r) }), btn(t('inv.history'), { small: true, onclick: () => history_(r) })) } : null,

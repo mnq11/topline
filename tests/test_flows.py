@@ -56,8 +56,8 @@ class Base(unittest.TestCase):
 
 class TestSeed(Base):
     def test_catalogue_loaded(self):
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM products").fetchone()[0], 157)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM products WHERE image IS NOT NULL").fetchone()[0], 157)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM products WHERE root_id IS NULL").fetchone()[0], 157)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM products WHERE root_id IS NULL AND image IS NOT NULL").fetchone()[0], 157)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0], 23)
 
     def test_check_constraints_block_overreserve(self):

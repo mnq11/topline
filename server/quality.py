@@ -184,6 +184,19 @@ def batch_search(conn, q=None, limit=100):
            FROM stock_batches b JOIN products p ON p.id=b.product_id WHERE %s ORDER BY b.id DESC LIMIT %d""" % (" AND ".join(where), limit), args))
 
 
+def opened_from(conn, bid):
+    """This batch and every batch that was opened out of it (carton -> piece -> ...)."""
+    return [r[0] for r in conn.execute("WITH RECURSIVE f(id) AS (SELECT ? UNION SELECT b.id FROM stock_batches b JOIN f ON b.source_batch_id=f.id) SELECT id FROM f", (bid,))]
+
+
+def first_batch(conn, bid):
+    while True:
+        up = conn.execute("SELECT source_batch_id FROM stock_batches WHERE id=?", (bid,)).fetchone()
+        if not up or not up[0]:
+            return bid
+        bid = up[0]
+
+
 def trace(conn, bid):
     b = one(conn.execute(
         """SELECT b.*, p.sku, p.name AS product_name, w.name AS warehouse_name FROM stock_batches b
@@ -198,15 +211,15 @@ def trace(conn, bid):
         src = dict(src or {}, container_code=cont and cont["code"], container_ref=cont and cont["reference"], supplier_name=cont and cont["supplier"])
     sales = rows(conn.execute(
         """SELECT i.id AS invoice_id, i.code AS invoice_code, i.issue_date, a.id AS account_id, a.name AS customer_name,
-                  a.business_name, a.phone, SUM(ib.qty) AS qty, SUM(ib.returned_qty) AS returned_qty,
+                  a.business_name, a.phone, (SELECT sale_unit FROM products WHERE id=ii.product_id) AS sale_unit, SUM(ib.qty) AS qty, SUM(ib.returned_qty) AS returned_qty,
                   (SELECT d.status FROM deliveries d WHERE d.invoice_id=i.id AND d.status<>'cancelled' ORDER BY d.id DESC LIMIT 1) AS delivery_status
            FROM invoice_item_batches ib JOIN invoice_items ii ON ii.id=ib.invoice_item_id JOIN invoices i ON i.id=ii.invoice_id
            JOIN accounts a ON a.id=i.customer_account_id
-           WHERE ib.batch_id=? AND i.status<>'void' GROUP BY i.id ORDER BY i.issue_date, i.id""", (bid,)))
+           WHERE ib.batch_id IN (%s) AND i.status<>'void' GROUP BY i.id, ii.product_id ORDER BY i.issue_date, i.id""" % ",".join(map(str, opened_from(conn, bid)))))
     moves = rows(conn.execute(
         "SELECT type, qty, note, created_at FROM stock_movements WHERE ref_type='batch' AND ref_id=? ORDER BY id DESC LIMIT 20", (bid,)))
     return {"batch": b, "source": src, "sales": sales, "movements": moves,
-            "sold_qty": sum(s["qty"] for s in sales), "customers": len(sales),
+            "sold_qty": sum(s["qty"] for s in sales), "customers": len({s["account_id"] for s in sales}),
             "recalls": rows(conn.execute("SELECT id, code, status, reason, created_at FROM recalls WHERE batch_id=? ORDER BY id DESC", (bid,)))}
 
 
@@ -219,13 +232,13 @@ def quarantine(conn, actor, bid, reason):
         b = one(conn.execute("SELECT * FROM stock_batches WHERE id=?", (bid,)))
         if not b:
             raise ApiError(404, "batch_not_found", "Batch not found")
-        if not b["quarantined"]:
+        for b in rows(conn.execute("SELECT * FROM stock_batches WHERE quarantined=0 AND id IN (%s)" % ",".join(map(str, opened_from(conn, bid))))):
             bal = inventory.balance(conn, b["product_id"])
-            if bal["on_hand"] - inventory.held(conn, b["product_id"]) - b["qty_remaining"] < bal["reserved"]:
+            if b["qty_remaining"] and bal["on_hand"] - inventory.held(conn, b["product_id"]) - b["qty_remaining"] < bal["reserved"]:
                 raise ApiError(409, "held_exceeds_free", "Reserved orders still need this stock; resolve those reservations first",
                                reserved=bal["reserved"])
-            conn.execute("UPDATE stock_batches SET quarantined=1, quarantine_reason=? WHERE id=?", (reason[:200], bid))
-            log_event(conn, actor["id"], "batch.quarantine", "batch", bid, reason=reason)
+            conn.execute("UPDATE stock_batches SET quarantined=1, quarantine_reason=? WHERE id=?", (reason[:200], b["id"]))
+            log_event(conn, actor["id"], "batch.quarantine", "batch", b["id"], reason=reason)
     return trace(conn, bid)["batch"]
 
 
@@ -236,9 +249,11 @@ def release(conn, actor, bid):
             raise ApiError(404, "batch_not_found", "Batch not found")
         if conn.execute("SELECT 1 FROM recalls WHERE batch_id=? AND status='active'", (bid,)).fetchone():
             raise ApiError(409, "recall_active", "Close the recall before releasing this batch")
-        conn.execute("UPDATE stock_batches SET quarantined=0, quarantine_reason=NULL WHERE id=?", (bid,))
-        log_event(conn, actor["id"], "batch.release", "batch", bid)
-        inventory.allocate_backorders(conn, b["product_id"])
+        for x in opened_from(conn, bid):
+            pid = conn.execute("SELECT product_id FROM stock_batches WHERE id=?", (x,)).fetchone()[0]
+            conn.execute("UPDATE stock_batches SET quarantined=0, quarantine_reason=NULL WHERE id=?", (x,))
+            log_event(conn, actor["id"], "batch.release", "batch", x)
+            inventory.allocate_backorders(conn, pid)
     return trace(conn, bid)["batch"]
 
 
@@ -246,6 +261,7 @@ def recall_start(conn, actor, bid, reason):
     reason = (reason or "").strip()
     if len(reason) < 3:
         raise ApiError(400, "invalid_note", "Give a reason for the recall")
+    bid = first_batch(conn, bid)                       # a recall is about the delivery, not about one opened carton
     t = trace(conn, bid)
     b = t["batch"]
     if conn.execute("SELECT 1 FROM recalls WHERE batch_id=? AND status='active'", (bid,)).fetchone():
