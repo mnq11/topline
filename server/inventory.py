@@ -333,6 +333,40 @@ def restock_units(conn, product_id, item_batches, qty, ref_id, by):
     move(conn, product_id, "return", qty, 0, "credit_note", ref_id, None, by)
 
 
+# ---- expiry of a product ----------------------------------------------------
+NO_EXPIRY = {"expiry_date": None, "expiry_state": None, "days_left": None}
+
+
+def _alert_day(conn):
+    return (dt.datetime.strptime(today(), "%Y-%m-%d") + dt.timedelta(days=int(get_setting(conn, "expiry_alert_days", "60")))).strftime("%Y-%m-%d")
+
+
+def _state(date, day, soon):
+    return {"expiry_date": date, "expiry_state": "expired" if date < day else "expiring" if date <= soon else "ok",
+            "days_left": (dt.datetime.strptime(date, "%Y-%m-%d") - dt.datetime.strptime(day, "%Y-%m-%d")).days}
+
+
+def own_dates(conn):
+    """Products whose typed date counts, with the quantity it covers. The nearest date wins, so a typed date is used until it passes;
+    after that only if there is stock it can be about: stock outside dated batches, or no dated batch at all."""
+    return rows(conn.execute(
+        """SELECT * FROM (SELECT p.id, p.sku, p.name, p.sale_unit, p.expiry_date, p.expiry_notified_at, p.expired_notified_at, COALESCE(b.on_hand,0) AS on_hand,
+                  COALESCE((SELECT SUM(qty_remaining) FROM stock_batches s WHERE s.product_id=p.id AND s.expiry_date IS NOT NULL),0) AS dated
+           FROM products p LEFT JOIN inventory_balances b ON b.product_id=p.id WHERE p.expiry_date IS NOT NULL AND p.active=1)
+           WHERE dated=0 OR on_hand>dated OR expiry_date>=?""", (today(),)))
+
+
+def expiry_map(conn):
+    """{product id: nearest date it will be sold at}. In-date stock comes first, as it does when stock is picked; only expired stock left = its date, marked expired."""
+    day, soon, best = today(), _alert_day(conn), {}
+    found = [(r["product_id"], r["d"]) for r in conn.execute(
+        "SELECT product_id, expiry_date AS d FROM stock_batches WHERE qty_remaining>0 AND expiry_date IS NOT NULL AND COALESCE(quarantined,0)=0")]
+    for pid, d in found + [(p["id"], p["expiry_date"]) for p in own_dates(conn)]:
+        if pid not in best or (d < day, d) < (best[pid] < day, best[pid]):
+            best[pid] = d
+    return {pid: _state(d, day, soon) for pid, d in best.items()}
+
+
 # ---- batch views & alerts --------------------------------------------------
 def list_batches(conn, flt="active", limit=500):
     day, soon = today(), None
@@ -348,30 +382,44 @@ def list_batches(conn, flt="active", limit=500):
     for b in out:
         b["state"] = ("expired" if b["expiry_date"] < day else "expiring" if b["expiry_date"] <= soon else "ok") if b["expiry_date"] else "ok"
         b["days_left"] = (dt.datetime.strptime(b["expiry_date"], "%Y-%m-%d") - dt.datetime.strptime(day, "%Y-%m-%d")).days if b["expiry_date"] else None
+    if flt in ("expired", "expiring"):                                     # dates typed on the product itself belong in the same list
+        for p in own_dates(conn):
+            s = _state(p["expiry_date"], day, soon)
+            if s["expiry_state"] == flt:
+                out.append({"id": None, "product_id": p["id"], "sku": p["sku"], "name": p["name"], "sale_unit": p["sale_unit"], "batch_no": None, "expiry_date": p["expiry_date"],
+                            "qty_remaining": p["on_hand"] - p["dated"] or p["on_hand"], "qty_received": None, "unit_cost_p": None, "received_at": None, "warehouse_name": None,
+                            "state": flt, "days_left": s["days_left"]})
+        out.sort(key=lambda b: b["expiry_date"])
     return out
 
 
 def check_batches(conn):
-    """Cron: tell the admins once per batch when it enters the alert window and once more when it has expired."""
-    days = int(get_setting(conn, "expiry_alert_days", "60"))
-    soon = (dt.datetime.strptime(today(), "%Y-%m-%d") + dt.timedelta(days=days)).strftime("%Y-%m-%d")
-    sent = []
+    """Cron: tell the administrators and the store once when stock enters the alert window and once more when it has expired.
+    Up to three items are named one by one; a longer list (a first run, a big delivery) comes as one message."""
+    day, soon, sent = today(), _alert_day(conn), []
     with tx(conn):
-        admins = admin_ids(conn)
-        for b in rows(conn.execute(
-                """SELECT b.*, p.sku, p.name FROM stock_batches b JOIN products p ON p.id=b.product_id
-                   WHERE b.qty_remaining>0 AND b.expiry_date IS NOT NULL AND b.expiry_date<=?""", (soon,))):
-            payload = {"sku": b["sku"], "product": b["name"], "batch": b["batch_no"], "expiry": b["expiry_date"], "qty": b["qty_remaining"]}
-            if b["expiry_date"] < today():
-                if not b["expired_notified_at"]:
-                    notify_many(conn, admins, "batch_expired", payload, "#/inventory?tab=batches")
-                    conn.execute("UPDATE stock_batches SET expired_notified_at=?, expiry_notified_at=COALESCE(expiry_notified_at,?) WHERE id=?",
-                                 (now_iso(), now_iso(), b["id"]))
-                    sent.append("%s/%s expired" % (b["sku"], b["batch_no"]))
-            elif not b["expiry_notified_at"]:
-                notify_many(conn, admins, "batch_expiring", payload, "#/inventory?tab=batches")
-                conn.execute("UPDATE stock_batches SET expiry_notified_at=? WHERE id=?", (now_iso(), b["id"]))
-                sent.append("%s/%s expiring" % (b["sku"], b["batch_no"]))
+        who = [r[0] for r in conn.execute("SELECT id FROM accounts WHERE role IN ('admin','warehouse') AND status='active'")]
+        due = {"expiring": [], "expired": []}
+        items = rows(conn.execute(
+            """SELECT b.id, 'stock_batches' AS tbl, b.batch_no, b.expiry_date, b.qty_remaining AS qty, b.expiry_notified_at, b.expired_notified_at, p.sku, p.name
+               FROM stock_batches b JOIN products p ON p.id=b.product_id WHERE b.qty_remaining>0 AND b.expiry_date IS NOT NULL AND b.expiry_date<=?""", (soon,)))
+        items += [dict(p, tbl="products", batch_no=None, qty=p["on_hand"] - p["dated"] or p["on_hand"]) for p in own_dates(conn) if p["expiry_date"] <= soon]
+        for b in sorted(items, key=lambda b: b["expiry_date"]):
+            kind = "expired" if b["expiry_date"] < day else "expiring"
+            if b[kind + "_notified_at" if kind == "expired" else "expiry_notified_at"]:
+                continue
+            due[kind].append(b)
+            conn.execute("UPDATE %s SET %s expiry_notified_at=COALESCE(expiry_notified_at,?) WHERE id=?" % (b["tbl"], "expired_notified_at='%s'," % now_iso() if kind == "expired" else ""), (now_iso(), b["id"]))
+            sent.append("%s/%s %s" % (b["sku"], b["batch_no"] or "-", kind))
+        for kind, got in due.items():
+            link = "#/inventory?tab=batches&bf=" + kind
+            if len(got) > 3:
+                names = list(dict.fromkeys(b["name"] for b in got))
+                notify_many(conn, who, "many_" + kind, {"n": len(got), "list": ", ".join(names[:4]) + (" …" if len(names) > 4 else ""), "first": got[0]["expiry_date"]}, link)
+                continue
+            for b in got:
+                payload = {"sku": b["sku"], "product": b["name"], "expiry": b["expiry_date"], "qty": b["qty"]}
+                notify_many(conn, who, ("batch_" if b["batch_no"] else "product_") + kind, dict(payload, batch=b["batch_no"]) if b["batch_no"] else payload, link)
     return sent
 
 

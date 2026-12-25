@@ -15,6 +15,7 @@ import db  # noqa: E402
 import deliveries  # noqa: E402
 import outbox  # noqa: E402,F401  (registers the notification hook)
 import accounting  # noqa: E402
+import inventory  # noqa: E402
 import accounts  # noqa: E402
 import orders  # noqa: E402
 import purchasing  # noqa: E402
@@ -66,7 +67,7 @@ def ensure_admin(conn, email="admin@topline.test", password="Admin123!"):
     with db.tx(conn):
         cur = conn.execute(
             """INSERT INTO accounts(role,status,name,business_name,email,password_hash,created_at,approved_at)
-               VALUES('admin','active','Topline Admin','Topline Trading & Distribution Ltd',?,?,?,?)""",
+               VALUES('admin','active','Topline Admin','Topline Wholesale Group Ltd',?,?,?,?)""",
             (email, auth.hash_password(password), db.now_iso(), db.now_iso()))
         db.set_code(conn, "accounts", cur.lastrowid, "AD", 4)
 
@@ -99,11 +100,11 @@ def seed_demo(conn):
                           "cust3@topline.test", d1, "Leicester", "LE1 3CD", "0116 000 0013")
         c4 = _add_account(conn, "customer", "active", "Demo Customer Shop", "Yemen Souq London", "cust4@topline.test",
                           d2, "London", "E3 4EF", "020 0000 0014")
-        _add_account(conn, "warehouse", "active", "Demo Warehouse Keeper", "Topline Trading & Distribution Ltd", "wh1@topline.test",
+        _add_account(conn, "warehouse", "active", "Demo Warehouse Keeper", "Topline Wholesale Group Ltd", "wh1@topline.test",
                      admin, "Birmingham", "B12 8QA", "0121 000 0101")
-        _add_account(conn, "accountant", "active", "Demo Accountant", "Topline Trading & Distribution Ltd", "acc1@topline.test",
+        _add_account(conn, "accountant", "active", "Demo Accountant", "Topline Wholesale Group Ltd", "acc1@topline.test",
                      admin, "Birmingham", "B12 8QA", "0121 000 0102")
-        _add_account(conn, "driver", "active", "Demo Driver", "Topline Trading & Distribution Ltd", "drv1@topline.test",
+        _add_account(conn, "driver", "active", "Demo Driver", "Topline Wholesale Group Ltd", "drv1@topline.test",
                      admin, "Birmingham", "B12 8QA", "07700 900103")
         conn.execute("""INSERT INTO warehouses(code,name,address,city,postcode,created_at) VALUES('WH-02','London depot',
                         'Unit 4, Trade Park','London','E3 4EF',?)""", (db.now_iso(),))
@@ -239,6 +240,7 @@ def run(conn, demo=True):
     ensure_admin(conn)
     if demo:
         seed_demo(conn)
+        inventory.check_batches(conn)
     return n
 
 

@@ -62,13 +62,13 @@ export default async function (view, params, ctx) {
       h('div', { class: 'card flush' }, rows.length ? table([
         { label: t('inv.sku'), render: b => h('span', { dir: 'ltr' }, b.sku) },
         { label: t('inv.product'), render: b => prodCell(b.sku, b.name, null, { size: 'sm', bold: false }) },
-        { label: t('bt.batch'), render: b => h('span', { dir: 'ltr' }, b.batch_no) },
+        { label: t('bt.batch'), render: b => b.batch_no ? h('span', { dir: 'ltr' }, b.batch_no) : '—' },
         whs.length > 1 ? { label: t('wh.title'), render: b => b.warehouse_name || '—' } : null,
         { label: t('inv.expiry'), render: stateCell },
-        { label: t('bt.remaining'), render: b => b.qty_remaining + ' / ' + b.qty_received, align: 'end', cls: 'num' },
+        { label: t('bt.remaining'), render: b => b.qty_received == null ? b.qty_remaining : b.qty_remaining + ' / ' + b.qty_received, align: 'end', cls: 'num' },
         { label: t('bt.cost'), render: b => b.unit_cost_p == null ? '—' : money(b.unit_cost_p), align: 'end' },
-        { label: t('bt.received'), render: b => fmtDate(b.received_at) },
-        { label: '', render: b => b.qty_remaining > 0 ? btn(t('bt.writeOff'), { small: true, onclick: () => writeOff(b) }) : null },
+        { label: t('bt.received'), render: b => b.received_at ? fmtDate(b.received_at) : '—' },
+        { label: '', render: b => b.id && b.qty_remaining > 0 ? btn(t('bt.writeOff'), { small: true, onclick: () => writeOff(b) }) : null },
       ].filter(Boolean), rows) : empty('📦', t('bt.none')))));
   }
 

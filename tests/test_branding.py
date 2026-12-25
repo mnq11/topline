@@ -27,7 +27,7 @@ class BrandingTests(unittest.TestCase):
         import sys
         sys.path.insert(0, os.path.join(ROOT, "server"))
         import exports
-        html = exports._head("Test", {"company_name": "Topline Trading & Distribution Ltd"})
+        html = exports._head("Test", {"company_name": "Topline Wholesale Group Ltd"})
         self.assertIn("data:image/png;base64,", html)
         self.assertIn("#0c773f", html)
         self.assertNotIn("#0b7a3e", html)

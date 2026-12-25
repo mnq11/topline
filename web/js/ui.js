@@ -114,6 +114,9 @@ export function menuBtn(label, icon, items) {
 }
 const closeTop = () => { const m = [...document.querySelectorAll('.modal-bg')].pop(); if (m) m.querySelector('header button').click(); };
 
+// sale units, the usual ones first (same list as SALE_UNITS on the server)
+export const UNITS = ['carton', 'sack', 'box', 'piece', 'kg', 'pack', 'dozen', 'bundle', 'tray', 'bottle', 'jar', 'tin', 'litre', 'pallet'];
+
 // ---- formatting ----
 export const money = p => '£' + ((p || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const poundsToPence = s => Math.round(parseFloat(String(s).replace(',', '.')) * 100);

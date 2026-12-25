@@ -82,7 +82,7 @@ START_TIME = time.time()
 API = "/api/v1"
 ROUTES = []
 PUBLIC_SETTINGS = ("currency", "reservation_hold_days", "expiry_warning_hours", "invoice_terms_days", "vat_registered",
-                   "company_name", "company_address", "company_phone", "company_vat_no", "expiry_alert_days", "min_margin_pct")
+                   "company_name", "company_address", "company_phone", "company_vat_no", "expiry_alert_days", "min_margin_pct", "show_expiry_customers")
 
 
 class Raw:
@@ -319,7 +319,7 @@ def r_put_invoice_settings(c):
 @route("PUT", "/admin/settings", roles=["admin"])
 def r_put_settings(c):
     allowed = {"reservation_hold_days": (1, 60), "expiry_warning_hours": (1, 240), "invoice_terms_days": (0, 365),
-               "vat_registered": (0, 1), "expiry_alert_days": (1, 365), "min_margin_pct": (0, 90),
+               "vat_registered": (0, 1), "show_expiry_customers": (0, 1), "expiry_alert_days": (1, 365), "min_margin_pct": (0, 90),
                "sla_urgent_hours": (1, 2160), "sla_high_hours": (1, 2160), "sla_normal_hours": (1, 2160), "sla_low_hours": (1, 2160), "warehouse_labour_rate_p": (0, 100000),
                "ticket_sla_urgent_hours": (1, 2160), "ticket_sla_high_hours": (1, 2160), "ticket_sla_normal_hours": (1, 2160), "ticket_sla_low_hours": (1, 2160), "quiet_customer_days": (7, 365)}
     with tx(c.conn):
@@ -371,6 +371,15 @@ def r_catalog_export(c):
     if c.q("cats"):
         keep = set(c.q("cats").split(","))
         products = [p for p in products if p["category"] in keep]
+    # dates in a printed catalogue: a customer gets them when the administrator allows it; staff choose, a distributor only within that rule
+    allowed = db.get_setting(c.conn, "show_expiry_customers", "0") == "1"
+    if c.account["role"] != "customer" and not (c.q("expiry") == "1" and (c.account["role"] == "admin" or allowed or target["id"] == c.account["id"])):
+        for p in products:
+            p.pop("expiry_date", None)
+    if target["role"] == "customer":
+        for p in products:
+            if p.get("expiry_state") == "expired":
+                p.pop("expiry_date", None)
     standard = None
     if c.q("standard") == "1" and target["role"] == "customer":          # the public standard price only; never a distributor's or another customer's price
         standard = {r[0]: r[1] for r in c.conn.execute("SELECT id, base_price_p FROM products")}
@@ -425,11 +434,20 @@ def r_admin_products(c):
     return catalog.admin_products(c.conn)
 
 
+def _product_barcodes(c, pid):
+    """The barcodes typed on the product form; the shelf position stays with the store."""
+    if "barcode" in c.body or "carton_barcode" in c.body:
+        cur = dict(c.conn.execute("SELECT barcode, carton_barcode, pick_location FROM products WHERE id=?", (pid,)).fetchone())
+        warehouse_ops.set_labels(c.conn, c.account, pid, dict(cur, **{k: c.body[k] for k in ("barcode", "carton_barcode") if k in c.body}))
+
+
 @route("POST", "/admin/products", roles=["admin"])
 def r_create_product(c):
     with tx(c.conn):
         pid = catalog.save_product(c.conn, c.body)
+        _product_barcodes(c, pid)
         db.log_event(c.conn, c.account["id"], "product.create", "product", pid)
+    inventory.check_batches(c.conn)
     return ({"id": pid}, 201)
 
 
@@ -440,7 +458,9 @@ def r_update_product(c):
         if not c.conn.execute("SELECT 1 FROM products WHERE id=?", (pid,)).fetchone():
             raise ApiError(404, "product_not_found", "Product not found")
         catalog.save_product(c.conn, c.body, pid)
+        _product_barcodes(c, pid)
         db.log_event(c.conn, c.account["id"], "product.update", "product", pid)
+    inventory.check_batches(c.conn)
     return {"id": pid}
 
 
@@ -466,7 +486,9 @@ def r_inventory(c):
 
 @route("POST", "/admin/inventory/receipts", roles=perms.WAREHOUSE)
 def r_receipt(c):
-    return (inventory.receive_stock(c.conn, c.account, c.body.get("items"), c.body.get("supplier_ref"), c.body.get("note"), c.body.get("warehouse_id")), 201)
+    res = inventory.receive_stock(c.conn, c.account, c.body.get("items"), c.body.get("supplier_ref"), c.body.get("note"), c.body.get("warehouse_id"))
+    inventory.check_batches(c.conn)
+    return (res, 201)
 
 
 @route("GET", "/admin/inventory/receipts", roles=perms.WAREHOUSE)

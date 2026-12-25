@@ -1,5 +1,6 @@
 """Warehouse operations: barcodes and scan lookup, pick lists built from invoices, exceptions, stocktakes,
 replenishment suggestions and pick accuracy / cost metrics."""
+import contextlib
 import datetime as dt
 import math
 import re
@@ -91,7 +92,7 @@ def set_labels(conn, actor, pid, d):
     if unit and unit == carton:
         raise ApiError(400, "barcode_same", "The unit and carton barcodes must be different")
     loc = (d.get("pick_location") or "").strip()[:30] or None
-    with tx(conn):
+    with contextlib.nullcontext() if conn.in_transaction else tx(conn):          # the product form saves everything in one step
         _check_labels(conn, pid, unit, "barcode", cur["barcode"])
         _check_labels(conn, pid, carton, "carton_barcode", cur["carton_barcode"])
         conn.execute("UPDATE products SET barcode=?, carton_barcode=?, pick_location=? WHERE id=?", (unit, carton, loc, pid))

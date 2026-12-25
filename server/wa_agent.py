@@ -5,7 +5,7 @@ system knows (in stock / limited / not in stock now), never an exact stock figur
 When it is not sure it says so and leaves the message for a person."""
 import re
 
-from catalog import list_products
+from catalog import SALE_UNITS, list_products
 from db import get_setting, one, rows, today
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
@@ -131,7 +131,7 @@ def _line(p, ar, price, qty):
     for tier in p["tiers"]:
         if (qty or 1) >= tier["min_qty"]:
             unit = tier["unit_price_p"]
-    cost = "" if not price else (" — £%.2f %s" % (unit / 100, {"carton": "للكرتون", "sack": "للكيس", "box": "للصندوق"}.get(p["sale_unit"], "") if ar else "per " + p["sale_unit"]))
+    cost = "" if not price else (" — £%.2f %s" % (unit / 100, {"carton": "للكرتون", "sack": "للكيس", "box": "للعلبة"}.get(p["sale_unit"], "/ " + SALE_UNITS.get(p["sale_unit"], ("", ""))[1]) if ar else "per " + p["sale_unit"]))
     return "• %s\n  %s%s" % ((ar and p["name_ar"]) or p["name"], state, cost)
 
 

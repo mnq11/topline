@@ -1,5 +1,5 @@
 """Products, effective prices, visibility rules and catalog export data."""
-from db import ApiError, MAX_LINE_QTY, admin_ids, log_event, notify_many, now_iso, rows, today, tx, whole
+from db import ApiError, MAX_LINE_QTY, admin_ids, get_setting, log_event, notify_many, now_iso, rows, today, tx, whole
 
 
 # ---- visibility -----------------------------------------------------------
@@ -84,6 +84,9 @@ def list_products(conn, viewer, target=None, show_stock=False, include_hidden=Fa
     if viewer["role"] == "distributor" and target["id"] != viewer["id"]:
         hidden |= hidden_product_ids(conn, viewer)
     rules = active_rules(conn, target)
+    import inventory
+    outside = viewer["role"] == "customer"                                  # staff and distributors always see dates; customers when the administrator allows it
+    near = inventory.expiry_map(conn) if not outside or get_setting(conn, "show_expiry_customers", "0") == "1" else {}
     cur = conn.execute(
         """SELECT p.*, c.slug AS category_slug, c.name_en AS category_en, c.name_ar AS category_ar,
                   c.group_slug, c.sort AS category_sort,
@@ -107,6 +110,9 @@ def list_products(conn, viewer, target=None, show_stock=False, include_hidden=Fa
             "price_label": price["label"], "tiers": price_tiers(p["base_price_p"], r),
             "availability": availability(avail, p["min_level"] or 0),
         }
+        exp = near.get(p["id"])
+        if exp and not (outside and exp["expiry_state"] == "expired"):
+            item.update({"expiry_date": exp["expiry_date"]} if outside else exp)
         if show_stock:
             item.update(available=avail, on_hand=p["on_hand"] or 0, reserved=p["reserved"] or 0,
                         backordered=p["backordered"] or 0)
@@ -130,14 +136,21 @@ def price_for(conn, account, product_id, qty, rules_cache=None):
 
 # ---- admin product management ---------------------------------------------
 def admin_products(conn):
-    return rows(conn.execute(
+    import inventory
+    near = inventory.expiry_map(conn)
+    return [dict(p, own_expiry_date=p["expiry_date"], **near.get(p["id"], inventory.NO_EXPIRY)) for p in rows(conn.execute(
         """SELECT p.*, c.slug AS category_slug, c.name_en AS category_en, c.name_ar AS category_ar,
                   b.on_hand, b.reserved, b.backordered,
                   (SELECT COUNT(*) FROM price_rules r WHERE r.product_id=p.id) AS rule_count
            FROM products p JOIN categories c ON c.id=p.category_id
            LEFT JOIN inventory_balances b ON b.product_id=p.id
-           ORDER BY c.sort, p.sort, p.name"""))
+           ORDER BY c.sort, p.sort, p.name"""))]
 
+
+# What one "unit" of a product is when it is sold: code -> (English, Arabic). Quantities are whole numbers of this unit.
+SALE_UNITS = {"carton": ("carton", "كرتون"), "sack": ("sack", "كيس"), "box": ("box", "علبة"), "piece": ("piece", "قطعة"), "kg": ("kg", "كيلو"),
+              "pack": ("pack", "باكت"), "dozen": ("dozen", "درزن"), "bundle": ("bundle", "ربطة"), "tray": ("tray", "صينية"), "bottle": ("bottle", "زجاجة"),
+              "jar": ("jar", "برطمان"), "tin": ("tin", "تنكة"), "litre": ("litre", "لتر"), "pallet": ("pallet", "طبلية")}
 
 PRODUCT_FIELDS = ("name", "name_ar", "pack_desc", "units_per_carton", "sale_unit", "units_per_pallet",
                   "base_price_p", "vat_rate", "cost_p", "min_order_qty", "notes", "active", "image")
@@ -174,8 +187,14 @@ def save_product(conn, data, product_id=None):
             raise ApiError(400, "invalid_number", "%s is out of range" % k)
     if vals["min_order_qty"] > MAX_LINE_QTY:
         raise ApiError(400, "invalid_number", "min_order_qty is out of range")
+    if vals["sale_unit"] not in SALE_UNITS:
+        raise ApiError(400, "invalid_unit", "Unknown sale unit")
+    import inventory
+    if "expiry_date" in data:
+        vals["expiry_date"] = inventory.parse_date(data["expiry_date"])
+        if product_id:                                                     # a new date starts its own reminders
+            conn.execute("UPDATE products SET expiry_notified_at=NULL, expired_notified_at=NULL WHERE id=? AND expiry_date IS NOT ?", (product_id, vals["expiry_date"]))
     if product_id:
-        import inventory
         sets = ",".join("%s=?" % k for k in vals)
         old = conn.execute("SELECT cost_p FROM products WHERE id=?", (product_id,)).fetchone()
         conn.execute("UPDATE products SET %s WHERE id=?" % sets, list(vals.values()) + [product_id])

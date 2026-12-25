@@ -11,11 +11,11 @@ const EN = {
   'nav.label': 'Main menu', 'nav.menu': 'Menu', 'nav.about': 'About us', 'nav.range': 'Our range', 'nav.why': 'Why Topline', 'nav.how': 'How it works', 'nav.contact': 'Contact', 'nav.signin': 'Sign in',
   'hero.eyebrow': 'Birmingham · United Kingdom · Wholesale & distribution',
   'hero.title': 'The taste of home, at wholesale scale',
-  'hero.lead': 'Topline Trading & Distribution supplies authentic Yemeni and Arab groceries, from rice, ghee, dates and spices to drinks and fragrances, to shops, restaurants and distributors across the United Kingdom.',
+  'hero.lead': 'Topline Wholesale Group supplies authentic Yemeni and Arab groceries, from rice, ghee, dates and spices to drinks and fragrances, to shops, restaurants and distributors across the United Kingdom.',
   'hero.cta1': 'Open a trade account', 'hero.cta2': 'Browse the range', 'hero.c1': 'VAT registered', 'hero.c2': 'Scheduled delivery', 'hero.c3': 'Arabic & English', 'hero.stage': 'Topline products', 'reel.prev': 'Previous product', 'reel.next': 'Next product',
   'stats.label': 'Topline in numbers', 'stats.products': 'products in the catalogue', 'stats.cats': 'product categories', 'stats.online': 'online ordering, any time', 'stats.uk': 'delivery within the UK',
   'about.kicker': 'About us', 'about.title': 'We know the market because we come from it',
-  'about.p1': 'Topline Trading & Distribution Ltd is a wholesale company based in Birmingham. We import and distribute the Yemeni and Arab kitchen and home: rice, ghee, oils, dates, spices, tea, juices, soft drinks and snacks, plus perfumes, incense and handicrafts.',
+  'about.p1': 'Topline Wholesale Group Ltd is a wholesale company based in Birmingham. We import and distribute the Yemeni and Arab kitchen and home: rice, ghee, oils, dates, spices, tea, juices, soft drinks and snacks, plus perfumes, incense and handicrafts.',
   'about.p2': 'We pair real knowledge of what your customers ask for with a modern online ordering platform, so prices, stock and invoices are in front of you at any hour and your goods arrive with clear expiry dates.',
   'about.more': 'See what sets us apart',
   'aud.1.t': 'Shops and grocers', 'aud.1.d': 'Varied shelves of the lines your customers ask for every week, in quantities that suit your shop.',
@@ -40,7 +40,7 @@ const EN = {
   'foot.tag': 'Yemeni and Arab wholesale in the United Kingdom.', 'foot.nav': 'Footer', 'foot.rights': 'All rights reserved',
 };
 const WA_MSG = { ar: 'مرحباً، أرغب بفتح حساب جملة لدى توبلاين.', en: 'Hello, I would like to open a trade account with Topline.' };
-const TITLE = { ar: document.title, en: 'Topline Trading & Distribution — Yemeni & Arab wholesale in the UK' };
+const TITLE = { ar: document.title, en: 'Topline Wholesale Group — Yemeni & Arab wholesale in the UK' };
 
 let lang = 'ar';
 try { lang = localStorage.getItem(LS) === 'en' ? 'en' : 'ar'; } catch (e) { /* storage blocked */ }

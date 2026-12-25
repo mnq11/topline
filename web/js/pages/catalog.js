@@ -1,10 +1,18 @@
 import { t, getLang } from '../i18n.js';
 import { stepper } from '../stepper.js';
 import { cartLines, saveCart, setQty, qtyOf } from '../cart.js';
-import { scanProducts } from '../scanner.js';
+import { scanProducts, openScanner } from '../scanner.js';
 import { bigPicture } from '../zoompic.js';
 import { api, errMsg } from '../api.js';
-import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, toast, modal, debounce, empty, CAT_EMOJI, catName, customerLabel, spinner, clear, table } from '../ui.js';
+import { h, btn, svg, money, poundsToPence, penceToPounds, badge, pill, toast, modal, debounce, empty, CAT_EMOJI, catName, customerLabel, spinner, clear, table, fmtDate, UNITS } from '../ui.js';
+
+// nearest date of the stock on sale: a warning when it is close, plain text otherwise
+function expiry(p) {
+  if (!p.expiry_date) return null;
+  const text = t(p.expiry_state === 'expired' ? 'exp.was' : 'exp.on', { d: fmtDate(p.expiry_date) });
+  return h('div', { class: 'exp' }, ['expired', 'expiring'].includes(p.expiry_state) ? pill(text, p.expiry_state === 'expired' ? 'bad' : 'warn') : h('span', { class: 'muted small' }, text));
+}
+const dueSoon = p => ['expired', 'expiring'].includes(p.expiry_state);
 
 function availability(a) { return a <= 0 ? 'on_request' : a <= 10 ? 'low' : 'in_stock'; }
 
@@ -45,11 +53,14 @@ export default async function (view, params, ctx) {
 
   function draw() {
     const q = st.q.trim().toLowerCase();
-    const list = products.filter(p => (st.inactive || p.active !== 0) && (st.cat === 'all' || p.category === st.cat) &&
-      (!q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)));
+    const list = products.filter(p => (st.inactive || p.active !== 0) && (st.cat === 'all' || (st.cat === 'soon' ? dueSoon(p) : p.category === st.cat)) &&
+      (!q || [p.name, p.sku, p.name_ar, p.barcode, p.carton_barcode].some(x => String(x || '').toLowerCase().includes(q))));
+    if (st.cat === 'soon') list.sort((a, b) => a.expiry_date.localeCompare(b.expiry_date));
+    const soon = products.filter(p => p.active !== 0 && dueSoon(p)).length;
     const cats = new Map();
     products.filter(p => st.inactive || p.active !== 0).forEach(p => { const c = cats.get(p.category) || { n: 0, p }; c.n++; cats.set(p.category, c); });
     clear(chipsBox).append(h('button', { class: 'chip ' + (st.cat === 'all' ? 'on' : ''), onclick: () => { st.cat = 'all'; draw(); } }, t('common.all'), h('span', { class: 'n' }, products.length)),
+      ...(soon ? [h('button', { class: 'chip ' + (st.cat === 'soon' ? 'on' : ''), onclick: () => { st.cat = 'soon'; draw(); } }, '⏳ ' + t('exp.soon'), h('span', { class: 'n' }, soon))] : []),
       ...[...cats.entries()].map(([slug, c]) => h('button', { class: 'chip ' + (st.cat === slug ? 'on' : ''), onclick: () => { st.cat = slug; draw(); } }, (CAT_EMOJI[slug] || '') + ' ' + catName(c.p), h('span', { class: 'n' }, c.n))));
     info.textContent = t('cat.count', { n: list.length });
     clear(grid);
@@ -63,7 +74,7 @@ export default async function (view, params, ctx) {
       bigPicture(p),
       h('div', { class: 'muted', dir: 'ltr' }, p.sku + (p.pack_desc ? ' · ' + p.pack_desc : '')),
       h('div', { class: 'price', style: { fontSize: '24px', fontWeight: 800 } }, money(p.unit_price_p), ' ', h('small', {}, '/ ' + t('unit.' + p.sale_unit))),
-      tiers.length ? h('div', { class: 'tiers' }, tiers) : null,
+      tiers.length ? h('div', { class: 'tiers' }, tiers) : null, expiry(p),
       h('div', {}, badge('avail', p.availability))) });
   }
 
@@ -73,7 +84,7 @@ export default async function (view, params, ctx) {
     return h('div', { class: 'prod' + (p.active === 0 ? ' off' : '') },
       productImage(p, () => quickView(p)),
       h('div', { class: 'body' },
-        h('div', { class: 'name' }, p.name), h('div', { class: 'pack' }, p.pack_desc || (p.units_per_carton ? p.units_per_carton + ' pcs' : '')),
+        h('div', { class: 'name' }, p.name), h('div', { class: 'pack' }, p.pack_desc || (p.units_per_carton ? p.units_per_carton + ' pcs' : '')), expiry(p),
         h('div', { class: 'price' }, money(p.unit_price_p), ' ', h('small', {}, '/ ' + t('unit.' + p.sale_unit))),
         p.price_source && p.price_source !== 'base' ? h('div', {}, pill(p.price_label === 'Distributor price' ? t('dp.distPrice') : p.price_label || t('cat.special'), 'info')) : null,
         tiers.length ? h('div', { class: 'tiers' }, tiers) : null,
@@ -156,13 +167,23 @@ export default async function (view, params, ctx) {
       field('name_ar', t('dp.nameAr'), h('input', { value: v(p && p.name_ar), dir: 'rtl' })),
       field('pack_desc', t('cat.pack'), h('input', { value: v(p && p.pack_desc), dir: 'ltr' })),
       field('base_price', t('cat.basePrice') + ' (£)', h('input', { value: p ? penceToPounds(p.base_price_p) : '', inputmode: 'decimal', dir: 'ltr' })),
-      field('sale_unit', t('cat.saleUnit'), h('select', {}, ['carton', 'sack', 'box'].map(u => h('option', { value: u, selected: (p ? p.sale_unit : 'carton') === u }, t('unit.' + u))))),
+      field('sale_unit', t('cat.saleUnit'), h('select', {}, UNITS.map(u => h('option', { value: u, selected: (p ? p.sale_unit : 'carton') === u }, t('unit.' + u))))),
       field('units_per_carton', t('cat.unitsPerCarton'), h('input', { type: 'number', min: 1, value: v(p && p.units_per_carton), dir: 'ltr' })),
       field('vat_rate', t('cat.vat'), h('input', { type: 'number', min: 0, max: 100, value: v(p ? p.vat_rate : 0), dir: 'ltr' })),
       field('min_order_qty', t('cat.minOrder'), h('input', { type: 'number', min: 1, value: v(p ? p.min_order_qty : 1), dir: 'ltr' })),
+      field('expiry_date', t('exp.date'), h('input', { type: 'date', value: v(p && p.own_expiry_date), dir: 'ltr' })),
       field('notes', t('cat.notes'), h('input', { value: v(p && p.notes) })));
+    f.expiry_date.after(h('span', { class: 'hint' }, p && p.expiry_date && p.expiry_date !== p.own_expiry_date ? t('exp.fromBatch', { d: fmtDate(p.expiry_date) }) : t('exp.hint')));
+    // barcodes: typed, read by a hand scanner, or read with the camera
+    const code = (key, label, hint) => {
+      const el = f[key] = h('input', { value: v(p && p[key]), dir: 'ltr', autocomplete: 'off', inputmode: 'text', onkeydown: e => { if (e.key === 'Enter') e.preventDefault(); } });
+      const read = () => { const m = openScanner({ title: label, onCode: c => { el.value = c; m.close(); } }); };
+      return h('div', { class: 'f' }, h('label', { class: 'f' }, label, el), h('div', { class: 'muted small' }, hint), h('div', {}, btn(t('scan.open'), { small: true, icon: 'scan', onclick: read })));
+    };
+    const codes = h('div', { class: 'stack' }, h('h3', {}, t('bc.title')), h('div', { class: 'muted small' }, t('bc.help')),
+      h('div', { class: 'grid g2' }, code('barcode', t('wo.barcodeUnit'), t('bc.unitHint')), code('carton_barcode', t('wo.barcodeCarton'), t('wo.cartonHint'))));
     f.active = h('input', { type: 'checkbox', checked: p ? p.active !== 0 : true });
-    body.append(basic, h('label', { class: 'check' }, f.active, t('cat.activeLabel')));
+    body.append(basic, codes, h('label', { class: 'check' }, f.active, t('cat.activeLabel')));
 
     const ruleBox = h('div', {});
     const ruleRows = [];
@@ -194,7 +215,8 @@ export default async function (view, params, ctx) {
       footer: close => [btn(t('common.cancel'), { onclick: close }), btn(t('common.save'), { kind: 'primary', onclick: async () => {
         try {
           const data = { name: f.name.value, name_ar: f.name_ar.value, units_per_pallet: p && p.units_per_pallet, cost_p: p && p.cost_p, pack_desc: f.pack_desc.value, base_price_p: poundsToPence(f.base_price.value), sale_unit: f.sale_unit.value,
-            units_per_carton: f.units_per_carton.value, vat_rate: f.vat_rate.value, min_order_qty: f.min_order_qty.value, notes: f.notes.value, active: f.active.checked ? 1 : 0, image: p && p.image };
+            units_per_carton: f.units_per_carton.value, vat_rate: f.vat_rate.value, min_order_qty: f.min_order_qty.value, notes: f.notes.value, active: f.active.checked ? 1 : 0, image: p && p.image,
+            expiry_date: f.expiry_date.value, barcode: f.barcode.value, carton_barcode: f.carton_barcode.value };
           if (!(data.base_price_p >= 0)) throw Object.assign(new Error('x'), { status: 400, code: 'invalid_price' });
           let id = p && p.id;
           if (isNew) { Object.assign(data, { sku: f.sku.value, category: f.category.value }); id = (await api.post('/admin/products', data)).id; }
@@ -214,6 +236,7 @@ export default async function (view, params, ctx) {
     const who = staff ? h('select', {}, h('option', { value: '' }, t(isAdmin ? 'cat.viewAdmin' : 'cat.viewMine')), customers.map(c => h('option', { value: c.id, selected: String(c.id) === String(asId || S.cart.customerId) }, c.business_name || c.name))) : null;
     const cols = h('select', {}, h('option', { value: 3 }, t('cat.grid3')), h('option', { value: 4 }, t('cat.grid4')));
     const dividers = h('input', { type: 'checkbox', checked: true }), breaks = h('input', { type: 'checkbox', checked: true }), standard = h('input', { type: 'checkbox' });
+    const allowed = S.settings.show_expiry_customers === '1', dates = h('input', { type: 'checkbox', checked: allowed }), dateRow = staff ? h('label', { class: 'check' }, dates, t('exp.inCatalogue')) : null;
     const picks = cats.map(([slug, name]) => ({ slug, name, x: h('input', { type: 'checkbox', checked: st.cat === 'all' || st.cat === slug }) }));
     const stdRow = h('label', { class: 'check' }, standard, t('cat.standard')), own = h('div', { class: 'notice warn' }, t('cat.ownPrices'));
     const open = h('a', { class: 'btn primary', target: '_blank' }, svg('catalog'), t('cat.openCatalogue')), csv = h('a', { class: 'btn' }, svg('download'), t('cat.exportCsv'));
@@ -222,16 +245,17 @@ export default async function (view, params, ctx) {
       if (acc) q.set('for_account_id', acc);
       if (sel.length < picks.length) q.set('cats', sel.map(p => p.slug).join(','));
       if (standard.checked && (acc || !staff)) q.set('standard', 1);
+      if (staff) { dateRow.hidden = !!acc && role === 'distributor' && !allowed; if (dates.checked && !dateRow.hidden) q.set('expiry', 1); }
       stdRow.hidden = staff && !acc; own.hidden = role !== 'distributor' || !!acc; breaks.disabled = dividers.checked;
       open.href = '/api/v1/catalogs/export?format=html&' + q; csv.href = '/api/v1/catalogs/export?format=csv&' + q;
       open.classList.toggle('off', !sel.length); open.style.pointerEvents = sel.length ? '' : 'none';
     };
     const all = v => { picks.forEach(p => { p.x.checked = v; }); link(); };
-    for (const e of [who, cols, dividers, breaks, standard, ...picks.map(p => p.x)]) if (e) e.addEventListener('change', link);
+    for (const e of [who, cols, dividers, breaks, standard, dates, ...picks.map(p => p.x)]) if (e) e.addEventListener('change', link);
     link();
     modal({ title: t('cat.export'), wide: true, body: h('div', { class: 'stack' }, h('div', { class: 'muted' }, t('cat.exportHelp2')),
       h('div', { class: 'grid g2' }, who ? h('label', { class: 'f' }, t('cat.forWho'), who) : null, h('label', { class: 'f' }, t('cat.grid'), cols)), own,
-      h('label', { class: 'check' }, dividers, t('cat.dividers')), h('label', { class: 'check' }, breaks, t('cat.breaks')), stdRow,
+      h('label', { class: 'check' }, dividers, t('cat.dividers')), h('label', { class: 'check' }, breaks, t('cat.breaks')), stdRow, dateRow,
       h('div', { class: 'row between' }, h('h3', { style: { margin: 0 } }, t('cat.sections')), h('div', { class: 'row' }, btn(t('common.all'), { small: true, onclick: () => all(true) }), btn(t('cat.none'), { small: true, onclick: () => all(false) }))),
       h('div', { class: 'catpick' }, picks.map(p => h('label', { class: 'check' }, p.x, (CAT_EMOJI[p.slug] || '') + ' ' + p.name))),
       h('div', { class: 'row' }, open, csv, isAdmin ? btn(t('cov.edit'), { icon: 'edit', onclick: () => { ctx.nav('covers'); } }) : null)) });

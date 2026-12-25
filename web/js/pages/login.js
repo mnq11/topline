@@ -28,9 +28,9 @@ export default function (root, ctx, onSuccess) {
       try { await api.post('/auth/demo-login', { role }); await onSuccess(); }
       catch (ex) { err.textContent = errMsg(ex); err.hidden = false; document.querySelectorAll('.demo-btn').forEach(x => { x.disabled = false; }); }
     } }, svg('user'), t('role.' + role)))) : null);
-  form.prepend(h('a', { class: 'mlogo-link', href: '/', title: 'Topline' }, h('img', { class: 'mlogo', src: '/media/brand/logo.png', alt: 'Topline Trading & Distribution', width: 200, height: 53 })));
+  form.prepend(h('a', { class: 'mlogo-link', href: '/', title: 'Topline' }, h('img', { class: 'mlogo', src: '/media/brand/logo.png', alt: 'Topline Wholesale Group', width: 200, height: 53 })));
   root.append(h('div', { class: 'login' },
-    h('div', { class: 'hero' }, h('div', { class: 'brand' }, h('a', { href: '/', title: 'Topline' }, h('img', { src: '/media/brand/logo-white.png', alt: 'Topline Trading & Distribution', width: 176, height: 46 }))),
+    h('div', { class: 'hero' }, h('div', { class: 'brand' }, h('a', { href: '/', title: 'Topline' }, h('img', { src: '/media/brand/logo-white.png', alt: 'Topline Wholesale Group', width: 176, height: 46 }))),
       h('p', {}, t('login.tagline')), collage()),
     h('div', { class: 'formside' }, form)));
 }

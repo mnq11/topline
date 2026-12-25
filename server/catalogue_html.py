@@ -25,6 +25,8 @@ body{background:#dfe5e1}
 .sq .tx{flex:1;border-top:1px solid #e3e8e5;background:#f6faf7;padding:1.2mm 3mm;display:flex;flex-direction:column;justify-content:center;gap:.5mm;min-height:0}
 .sq .nm{font-weight:700;font-size:12.5px;line-height:1.2;max-height:2.4em;overflow:hidden}.c4 .sq .nm{font-size:10.5px}
 .sq .pk{font-size:10.5px;line-height:1.25;color:#5b6660;white-space:nowrap;overflow:hidden}.c4 .sq .pk{font-size:9px}
+.sq .ex{font-size:10px;line-height:1.2;font-weight:700;color:#8a5a00;white-space:nowrap}.c4 .sq .ex{font-size:8.5px}
+.sq:has(.ex) .nm{font-size:11.5px}.c4 .sq:has(.ex) .nm{font-size:9.5px}.sq:has(.ex) .pr{font-size:16px}.c4 .sq:has(.ex) .pr{font-size:13px}
 .sq .pr{font-weight:900;font-size:19px;color:#0c773f;line-height:1.1;white-space:nowrap}.c4 .sq .pr{font-size:15px}
 .sq .pr small{font-size:10px;font-weight:500;color:#5b6660}.sq .pr s{font-size:11px;font-weight:500;color:#5b6660;margin-left:4px}
 .cv{display:flex;flex-direction:column;justify-content:center;gap:10mm;padding:0 22mm}
@@ -41,6 +43,11 @@ body{background:#dfe5e1}
 .dv.wp .dt{top:216mm}.dv.wp .da{font-size:56px}.dv.wp .de{font-size:32px}.dv.wp .dg{font-size:19px;margin-top:1.5mm}
 @media print{body{background:#fff}.sheet{margin:0;box-shadow:none}}
 """
+
+
+def _date(iso):
+    y, m, d = iso.split("-")
+    return "%d %s %s" % (int(d), "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[int(m) - 1], y)
 
 
 def _cutout(p):
@@ -101,8 +108,8 @@ def catalog_html(products, categories, st, target, cols=3, breaks=True, dividers
     out = ["<!doctype html><html><head><meta charset='utf-8'><title>Topline catalogue - %s</title><link rel='icon' href='/media/brand/favicon.png'><style>%s%s</style></head><body>"
            "<button class='btn' id='printbtn'>Print</button><script src='/js/print.js'></script>" % (e(who), CSS, STYLE)]
     out.append("<section class='sheet cv'>%s<div class='cover'><div class='t1'>Product</div><div class='t2'>Catalogue</div></div>"
-               "<p>Prepared for <b>%s</b><br>%s</p><p class='muted'>%s. Availability upon request.<br>%s<br>%s</p></section>" % (
-                   mark, e(who), today(), vat, e(st.get("company_address", "")), e(st.get("company_phone", ""))))
+               "<p>Prepared for <b>%s</b><br>%s</p><p class='muted'>%s. Availability upon request.<br><b>%s</b><br>%s<br>%s</p></section>" % (
+                   mark, e(who), today(), vat, e(st.get("company_name", "")), e(st.get("company_address", "")), e(st.get("company_phone", ""))))
     for n, blocks in enumerate(pages, 2):
         if isinstance(blocks, tuple):
             out.append(divider(blocks[0], blocks[1], mark))
@@ -114,8 +121,8 @@ def catalog_html(products, categories, st, target, cols=3, breaks=True, dividers
                 img = "<img src='%s' alt=''>" % e(p["image"]) if p.get("image") else ""
                 std = (standard or {}).get(p["id"])
                 pack = p.get("pack_desc") or ("%d pcs" % p["units_per_carton"] if p.get("units_per_carton") else "")
-                out.append("<div class='sq'><div class='ph'>%s</div><div class='tx'><div class='nm'>%s</div><div class='pk'>%s</div><div class='pr'>%s <small>/ %s</small>%s</div></div></div>" % (
-                    img, e(p["name"]), e(pack), money(p["unit_price_p"]), e(p["sale_unit"]), "<s>%s</s>" % money(std) if std and std > p["unit_price_p"] else ""))
+                out.append("<div class='sq'><div class='ph'>%s</div><div class='tx'><div class='nm'>%s</div><div class='pk'>%s</div>%s<div class='pr'>%s <small>/ %s</small>%s</div></div></div>" % (
+                    img, e(p["name"]), e(pack), "<div class='ex'>Expiry: %s</div>" % _date(p["expiry_date"]) if p.get("expiry_date") else "", money(p["unit_price_p"]), e(p["sale_unit"]), "<s>%s</s>" % money(std) if std and std > p["unit_price_p"] else ""))
             out.append("</div>")
         out.append("<div class='ft'><span>%s</span><span>%s</span><span>%d / %d</span></div></section>" % (e(st.get("company_phone", "")), vat, n, len(pages) + 1))
     out.append("</body></html>")

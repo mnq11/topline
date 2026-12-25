@@ -126,7 +126,7 @@ export default async function (view, params, ctx) {
     const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     return `<!doctype html><meta charset="utf-8"><title>${esc(s.code)}</title><style>body{font:13px/1.35 monospace;width:72mm;margin:0 auto;padding:6px}h1{font-size:15px;text-align:center;margin:0}
       .c{text-align:center}table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td.r{text-align:right;white-space:nowrap}hr{border:0;border-top:1px dashed #000}</style>
-      <div class="c"><img src="${location.origin}/media/brand/logo.png" alt="Topline" style="width:52mm;height:auto"></div><h1>Topline Trading &amp; Distribution Ltd</h1><div class="c">Birmingham, UK</div><hr>
+      <div class="c"><img src="${location.origin}/media/brand/logo.png" alt="Topline" style="width:52mm;height:auto"></div><h1>${esc(ctx.S.settings.company_name || 'Topline Wholesale Group Ltd')}</h1><div class="c">Birmingham, UK</div><hr>
       <div>${esc(s.code)} · ${esc(s.invoice_code)}<br>${esc(fmtDateTime(s.created_at))}<br>${esc(t('pos.cashier'))}: ${esc(s.cashier_name)}</div><hr>
       <table>${s.items.map(i => `<tr><td>${esc(i.qty)} × ${esc(i.description)}</td><td class="r">${esc(money(i.line_net_p + i.line_vat_p))}</td></tr>`).join('')}</table><hr>
       <table><tr><td>${esc(t('pos.subtotal'))}</td><td class="r">${esc(money(s.subtotal_p))}</td></tr><tr><td>VAT</td><td class="r">${esc(money(s.vat_p))}</td></tr>

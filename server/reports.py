@@ -95,6 +95,10 @@ def inventory_alerts(conn):
         """SELECT COALESCE(SUM(CASE WHEN expiry_date<? THEN 1 ELSE 0 END),0) expired,
                   COALESCE(SUM(CASE WHEN expiry_date>=? AND expiry_date<=? THEN 1 ELSE 0 END),0) expiring
            FROM stock_batches WHERE qty_remaining>0 AND expiry_date IS NOT NULL""", (day, day, soon)))
+    import inventory
+    for p in inventory.own_dates(conn):                                     # dates typed on the product count too
+        if p["expiry_date"] <= soon:
+            b["expired" if p["expiry_date"] < day else "expiring"] += 1
     return {"batches_expired": b["expired"], "batches_expiring": b["expiring"],
             "unconfirmed_prices": one(conn.execute("SELECT COUNT(*) n FROM products WHERE active=1 AND price_confirmed=0"))["n"]}
 

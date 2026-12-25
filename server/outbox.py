@@ -96,7 +96,7 @@ def base_url():
 
 
 def _company(conn):
-    return db.get_setting(conn, "company_name") or "Topline Trading & Distribution Ltd"
+    return db.get_setting(conn, "company_name") or "Topline Wholesale Group Ltd"
 
 
 # ---- transports ----------------------------------------------------------------------------

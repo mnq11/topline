@@ -8,13 +8,14 @@ export default async function (view, params, ctx) {
   const f = {};
   const fld = (k, label, el, hint) => { f[k] = el; return h('label', { class: 'f' }, label, el, hint ? h('span', { class: 'hint' }, hint) : null); };
   const num = (k, min, max) => h('input', { type: 'number', min, max, value: s[k], dir: 'ltr' });
+  f.expc = h('input', { type: 'checkbox', checked: s.show_expiry_customers === '1' });
   f.vat = h('input', { type: 'checkbox', checked: s.vat_registered === '1' });
 
   const save = async () => {
     try {
       const r = await api.put('/admin/settings', {
         reservation_hold_days: f.hold.value, expiry_warning_hours: f.warn.value, invoice_terms_days: f.terms.value, vat_registered: f.vat.checked ? 1 : 0,
-        expiry_alert_days: f.exp.value, min_margin_pct: f.mm.value,
+        expiry_alert_days: f.exp.value, show_expiry_customers: f.expc.checked ? 1 : 0, min_margin_pct: f.mm.value,
         company_name: f.name.value, company_address: f.addr.value, company_phone: f.phone.value, company_vat_no: f.vatno.value,
       });
       S.settings = r; toast(t('common.saved'), 'ok');
@@ -51,6 +52,7 @@ export default async function (view, params, ctx) {
       h('div', { class: 'grid g3' }, fld('hold', t('set.holdDays'), num('reservation_hold_days', 1, 60, 'hold'), t('set.holdHelp')),
         fld('warn', t('set.warnHours'), num('expiry_warning_hours', 1, 240)), fld('terms', t('set.terms'), num('invoice_terms_days', 0, 365)),
         fld('exp', t('set.expiryDays'), num('expiry_alert_days', 1, 365)), fld('mm', t('set.minMargin'), num('min_margin_pct', 0, 90))),
+      h('label', { class: 'check' }, f.expc, t('set.expCustomers')), h('div', { class: 'muted small' }, t('set.expCustomersHelp')),
       h('label', { class: 'check' }, f.vat, t('set.vat')), h('div', { class: 'muted small' }, t('set.vatHelp'))),
     h('div', { class: 'card stack' }, h('h2', {}, t('set.company')),
       h('div', { class: 'grid g2' }, fld('name', t('acc.business'), h('input', { value: s.company_name })), fld('addr', t('acc.address'), h('input', { value: s.company_address, dir: 'ltr' })),

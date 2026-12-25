@@ -417,7 +417,7 @@ def convert_to_invoice(conn, actor, rid):
             conn.execute("INSERT INTO invoice_charges(invoice_id,kind,description,net_p,vat_rate,vat_p) VALUES(?,?,?,?,?,?)",
                          (iid, ch["kind"], ch["description"] or linecalc.CHARGE_LABEL[ch["kind"]], ch["amount_p"], ch["vat_rate"] if enabled else 0, ch["vat_p"]))
         for i, net, v in calc:
-            desc = i["name"] + ((" — " + i["pack_desc"]) if i["pack_desc"] else "")
+            desc = i["name"] + ((" — " + i["pack_desc"]) if i["pack_desc"] else "") + (" (per %s)" % i["sale_unit"] if i["sale_unit"] not in ("carton", "sack", "box") else "")
             picks = consume_stock(conn, i["product_id"], i["qty_reserved"])     # FEFO, before on_hand changes
             cogs = sum(q * (c or 0) for _, q, c, _w in picks)
             known = all(c is not None for _, _, c, _w in picks)

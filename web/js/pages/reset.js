@@ -23,8 +23,8 @@ export default function (root, token, done) {
     h('label', { class: 'f' }, t('rs.again'), again), err,
     h('button', { class: 'btn primary', type: 'submit', style: { justifyContent: 'center' } }, t('rs.submit')),
     btn(t('rs.backToLogin'), { onclick: () => { location.hash = ''; location.reload(); } }));
-  form.prepend(h('img', { class: 'mlogo', src: '/media/brand/logo.png', alt: 'Topline Trading & Distribution', width: 200, height: 53 }));
+  form.prepend(h('img', { class: 'mlogo', src: '/media/brand/logo.png', alt: 'Topline Wholesale Group', width: 200, height: 53 }));
   root.append(h('div', { class: 'login' },
-    h('div', { class: 'hero' }, h('div', { class: 'brand' }, h('img', { src: '/media/brand/logo-white.png', alt: 'Topline Trading & Distribution', width: 176, height: 46 })), h('p', {}, t('login.tagline')), collage()),
+    h('div', { class: 'hero' }, h('div', { class: 'brand' }, h('img', { src: '/media/brand/logo-white.png', alt: 'Topline Wholesale Group', width: 176, height: 46 })), h('p', {}, t('login.tagline')), collage()),
     h('div', { class: 'formside' }, form)));
 }

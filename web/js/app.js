@@ -126,7 +126,7 @@ function buildShell() {
   titleEl = h('h1', {});
   view = h('main', { class: 'page', id: 'view', tabindex: -1 });
   const side = h('aside', { class: 'side' },
-    h('div', { class: 'brand' }, h('img', { src: '/media/brand/logo-white.png', alt: 'Topline Trading & Distribution', width: 176, height: 46 })),
+    h('div', { class: 'brand' }, h('img', { src: '/media/brand/logo-white.png', alt: 'Topline Wholesale Group', width: 176, height: 46 })),
     h('nav', { class: 'nav', id: 'nav', 'aria-label': t('a11y.menu') }, MENU[S.user.role].map(([sec, pages]) => {
       const links = pages.map(n => h('a', { href: '#/' + (ROUTE_PATH[n] || n), 'data-n': n }, svg(n), h('span', {}, navLabel(n))));
       return sec ? h('details', { class: 'navsec' }, h('summary', {}, h('span', {}, t('navs.' + sec)), svg('chevD')), links) : links;

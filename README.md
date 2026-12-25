@@ -1,6 +1,6 @@
 # Topline — wholesale ordering and operations platform (development build)
 
-Topline Trading & Distribution Ltd (Birmingham, UK). Python 3 standard library only + SQLite (WAL) + a vanilla JavaScript front-end. No installs, no build step.
+Topline Wholesale Group Ltd (Birmingham, UK). Python 3 standard library only + SQLite (WAL) + a vanilla JavaScript front-end. No installs, no build step.
 GBP, UK VAT, Arabic (RTL, default) and English, responsive, installable as an app (PWA).
 
 ## Run
@@ -163,3 +163,11 @@ A 3D turntable was tried and dropped: a single front photo cannot give a true ba
 ## Roles and operations test
 
 `tests/test_all_roles.py` starts the real server and checks, over HTTP: every route for every role and signed out; malformed input; that customers and distributors reach only their own records and never see cost or profit figures; one trading story in which every write operation is done by the role that owns it, after which the books must agree; and simultaneous orders, invoicing, payments and browsing.
+
+## Sale units, barcodes and expiry on the product (migration 020)
+
+- **Sale units** — `catalog.SALE_UNITS` (and `UNITS` in `web/js/ui.js`): carton, sack, box, piece, kg, pack, dozen, bundle, tray, bottle, jar, tin, litre, pallet. Quantities are whole numbers of the unit.
+- **Barcodes** — piece and carton barcode are on the product form and saved together with the product; check digit and duplicates are refused.
+- **Expiry** — `products.expiry_date` is typed on the form; the catalogue shows the nearest date among it and the received batches (`inventory.expiry_map`). Staff and distributors always see it, customers only with the setting `show_expiry_customers`.
+- **Reminders** — administrators and the store are told once when an item enters the alert window (`expiry_alert_days`) and once when it expires; more than three at a time come as one message.
+- **Name** — Topline Wholesale Group Ltd. The logo files carry the new line; the earlier ones are in `docs/brand-original/`.

@@ -53,7 +53,7 @@ def money(p):
 
 def _head(title, st):
     logo = _logo_uri()
-    mark = ("<img class='logo' src='%s' alt='Topline Trading &amp; Distribution'>" % logo) if logo else "<h1><span>TOP</span>LINE</h1>"
+    mark = ("<img class='logo' src='%s' alt='Topline Wholesale Group'>" % logo) if logo else "<h1><span>TOP</span>LINE</h1>"
     return ("<!doctype html><html><head><meta charset='utf-8'><title>%s</title><link rel='icon' href='/media/brand/favicon.png'><style>%s</style></head><body>"
             "<button class='btn' id='printbtn'>Print</button><script src='/js/print.js'></script><div class='page'>"
             "<div class='top'><div>%s<div class='muted'>%s</div></div>"
@@ -64,10 +64,11 @@ def _head(title, st):
 def catalog_csv(products):
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["sku", "name", "category", "pack", "unit", "price_gbp", "vat_rate"])
+    dates = any(p.get("expiry_date") for p in products)
+    w.writerow(["sku", "name", "category", "pack", "unit", "price_gbp", "vat_rate"] + (["expiry_date"] if dates else []))
     for p in products:
         w.writerow([p["sku"], p["name"], p["category_en"], p["pack_desc"] or "", p["sale_unit"],
-                    "%.2f" % (p["unit_price_p"] / 100.0), p["vat_rate"]])
+                    "%.2f" % (p["unit_price_p"] / 100.0), p["vat_rate"]] + ([p.get("expiry_date") or ""] if dates else []))
     return buf.getvalue()
 
 
