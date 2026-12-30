@@ -2360,7 +2360,8 @@ class Handler(BaseHTTPRequestHandler):
             data = f.read()
         ctype = "application/manifest+json" if full.endswith(".webmanifest") else (mimetypes.guess_type(full)[0] or "application/octet-stream")
         # versioned third-party files (receipt reader) never change under the same path, so the browser may keep them
-        self._send(200, data, ctype, {"Cache-Control": "public, max-age=31536000, immutable"} if rel.startswith("vendor/") else None)
+        extra = {"Cache-Control": "public, max-age=31536000, immutable"} if rel.startswith("vendor/") else {"X-Robots-Tag": "noindex, nofollow"} if rel.rstrip("/") == "staff" else None      # the employees' door stays out of search engines
+        self._send(200, data, ctype, extra)
 
     def _ip(self):
         if TRUST_PROXY:

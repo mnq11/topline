@@ -179,3 +179,7 @@ A 3D turntable was tried and dropped: a single front photo cannot give a true ba
 - **Fractions** — quantities stay whole numbers: 2.5 kg is 2 × kg and 1 × half kg (`half_kg`, `quarter_kg`, `g100`).
 - **Cost of a line** — `invoice_items.cost_total_p` and `credit_note_items.cost_total_p` hold the exact cost of a line picked from batches of different cost.
 - **Recalls** and quarantine cover the pieces opened from the batch. Replenishment counts pieces sold as part of the carton.
+
+## Two sign-in pages
+
+`/app` is for customers and distributors, `/staff` for employees (administrator, accountant, store, driver). The public pages do not link to or mention `/staff`, and it is marked noindex. This keeps the page tidy, it is not a lock: access depends on the password and the role, and either form accepts any valid account.
