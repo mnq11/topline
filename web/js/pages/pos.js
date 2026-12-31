@@ -1,13 +1,13 @@
 // Cash and carry till: scan or search, take cash/card, print a receipt, and balance the drawer at the end of the shift.
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
-import { h, btn, pill, table, toast, modal, fmtDateTime, empty, clear, spinner, money, svg, prodCell } from '../ui.js';
+import { h, btn, pill, table, toast, modal, fmtDateTime, empty, clear, spinner, money, svg, prodCell, poundsToPence } from '../ui.js';
 import { formModal } from '../forms.js';
 import { scanProducts } from '../scanner.js';
 
 const tile = (k, v, tone) => h('div', { class: 'tile ' + (tone || '') }, h('div', { class: 'k' }, k), h('div', { class: 'v num', style: { fontSize: '1.15rem' } }, v));
 const sm = v => (v < 0 ? '−' : v > 0 ? '+' : '') + money(Math.abs(v || 0));
-const pence = v => Math.round(parseFloat(String(v || '0').replace(',', '.')) * 100) || 0;
+const pence = v => poundsToPence(v || '0') || 0;
 
 export default async function (view, params, ctx) {
   ctx.setTitle(t('nav.pos'));

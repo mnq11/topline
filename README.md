@@ -183,3 +183,7 @@ A 3D turntable was tried and dropped: a single front photo cannot give a true ba
 ## Two sign-in pages
 
 `/app` is for customers and distributors, `/staff` for employees (administrator, accountant, store, driver). The public pages do not link to or mention `/staff`, and it is marked noindex. This keeps the page tidy, it is not a lock: access depends on the password and the role, and either form accepts any valid account.
+
+## Container drafts (migration 022)
+
+A container can be saved at any stage. Complete lines are calculated and stored as before; when something is missing, what was typed is kept in `containers.form` and the draft is marked incomplete. Receiving, and copying prices to the catalogue, need every line complete. The page lists what is missing, keeps unsaved typing in the browser (`localStorage`), and reads Arabic digits and thousands separators (`num` in `web/js/ui.js`).

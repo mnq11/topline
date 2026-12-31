@@ -119,7 +119,13 @@ export const UNITS = ['carton', 'sack', 'box', 'piece', 'kg', 'pack', 'dozen', '
 
 // ---- formatting ----
 export const money = p => '£' + ((p || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const poundsToPence = s => Math.round(parseFloat(String(s).replace(',', '.')) * 100);
+// a typed number: Arabic or Latin digits, "1,200" = twelve hundred, "5,5" = five and a half; NaN when it is not a number
+export function num(s) {
+  let x = String(s ?? '').replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x6f0).replace(/٫/g, '.').replace(/٬/g, ',').replace(/،/g, ',').replace(/[£$€\s\u200e\u200f]/g, '');
+  x = /^-?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(x) ? x.replace(/,/g, '') : x.replace(',', '.');
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(x) ? parseFloat(x) : NaN;
+}
+export const poundsToPence = s => Math.round(num(s) * 100);
 export const penceToPounds = p => (p / 100).toFixed(2);
 const loc = () => getLang() === 'ar' ? 'ar-GB-u-nu-latn' : 'en-GB';
 export const fmtDate = iso => iso ? new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString(loc(), { day: '2-digit', month: 'short', year: 'numeric' }) : '—';

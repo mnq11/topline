@@ -6,6 +6,8 @@ linked to the container join its costs by themselves until it is received.
 The extra costs are shared over the lines either by value (default) or by quantity. Shares are whole pence and always add
 up exactly to the total (largest-remainder), so the books never drift by a penny. Receiving a container posts the stock
 as one receipt with one batch per line carrying the landed unit cost."""
+import json
+
 import fx
 from db import ApiError, whole, log_event, now_iso, one, rows, set_code, today, tx
 from expenses import CATEGORIES
@@ -113,7 +115,7 @@ def _clean(data, conn):
     raw_costs = [c for c in data.get("costs") or [] if c.get("amount_p") not in (None, "", 0, "0") or c.get("amount_orig_m") not in (None, "", 0, "0")]
     for c in raw_costs:
         c["currency"] = fx.currency(c.get("currency"))
-    rates, keep = _rates(data, {goods_cur} | {c["currency"] for c in raw_costs})
+    rates, keep = _rates(data, ({goods_cur} if data.get("items") or not data.get("form") else set()) | {c["currency"] for c in raw_costs})
     for it in data.get("items") or []:
         n = _norm_line(dict(it, unit_cost_p=0))
         p = conn.execute("SELECT base_price_p FROM products WHERE id=?", (n["product_id"],)).fetchone()
@@ -128,7 +130,7 @@ def _clean(data, conn):
         if n["sell_disc_bp"] > 10000:
             raise ApiError(400, "invalid_discount", "The discount cannot be more than 100%")
         items.append(n)
-    if not items:
+    if not items and not data.get("form"):
         raise ApiError(400, "no_items", "Add at least one product line")
     for c in raw_costs:
         kind = c.get("kind") or "other"
@@ -183,7 +185,20 @@ def _save_children(conn, cid, items, costs, calc, rates):
         conn.execute("INSERT INTO container_fx(container_id,currency,rate,source,rate_date) VALUES(?,?,?,?,?)", (cid, cur, r["rate"], r["source"], r["rate_date"]))
 
 
+def _form(data):
+    """What was typed, for a draft that is not complete yet. Only the lines that are ready are sent as items and costs."""
+    f = data.get("form")
+    if f in (None, ""):
+        return None
+    text = json.dumps(f, ensure_ascii=False)
+    if not isinstance(f, dict) or not all(isinstance(f.get(k) or [], list) and all(isinstance(x, dict) for x in f.get(k) or []) for k in ("lines", "costs")) or len(text) > 200000:
+        raise ApiError(400, "invalid_item", "form must be an object with lines and costs")
+    return text
+
+
 def save(conn, actor, data, cid=None):
+    """Save a draft. With `form` it may be incomplete; it is then kept, but cannot be received or priced from."""
+    form = _form(data)
     items, costs, basis, goods_cur, rates = _clean(data, conn)
     arrival = parse_date(data.get("arrival_date"), "arrival_date")
     with tx(conn):
@@ -194,12 +209,12 @@ def save(conn, actor, data, cid=None):
                 raise ApiError(404, "container_not_found", "Container not found")
             if cur["status"] != "draft":
                 raise ApiError(409, "container_received", "A received container can no longer be edited")
-            conn.execute("UPDATE containers SET supplier=?, reference=?, arrival_date=?, alloc_basis=?, note=?, goods_currency=? WHERE id=?",
-                         (data.get("supplier") or None, data.get("reference") or None, arrival, basis, data.get("note") or None, goods_cur, cid))
+            conn.execute("UPDATE containers SET supplier=?, reference=?, arrival_date=?, alloc_basis=?, note=?, goods_currency=?, form=? WHERE id=?",
+                         (data.get("supplier") or None, data.get("reference") or None, arrival, basis, data.get("note") or None, goods_cur, form, cid))
         else:
             c = conn.execute(
-                "INSERT INTO containers(supplier,reference,arrival_date,alloc_basis,note,goods_currency,by_account_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                (data.get("supplier") or None, data.get("reference") or None, arrival, basis, data.get("note") or None, goods_cur, actor["id"], now_iso()))
+                "INSERT INTO containers(supplier,reference,arrival_date,alloc_basis,note,goods_currency,form,by_account_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (data.get("supplier") or None, data.get("reference") or None, arrival, basis, data.get("note") or None, goods_cur, form, actor["id"], now_iso()))
             cid = c.lastrowid
             set_code(conn, "containers", cid, "CT", 4)
         _save_children(conn, cid, items, costs, calc, rates)
@@ -213,6 +228,7 @@ def get(conn, cid):
            LEFT JOIN accounts a ON a.id=c.by_account_id WHERE c.id=?""", (cid,)))
     if not c:
         raise ApiError(404, "container_not_found", "Container not found")
+    c["form"] = json.loads(c["form"]) if c["form"] else None
     c["items"] = rows(conn.execute(
         """SELECT i.*, p.sku, p.name, p.sale_unit, p.units_per_carton, p.base_price_p FROM container_items i
            JOIN products p ON p.id=i.product_id WHERE i.container_id=? ORDER BY i.id""", (cid,)))
@@ -247,6 +263,8 @@ def apply_prices(conn, actor, cid):
     """Copy the planned selling prices of a container to the catalogue's standard prices."""
     with tx(conn):
         c = get(conn, cid)
+        if c["form"]:
+            raise ApiError(409, "container_incomplete", "Complete every line first")
         n = 0
         for i in c["items"]:
             if i["sell_price_p"] and i["sell_price_p"] != i["base_price_p"]:
@@ -274,7 +292,7 @@ def sheet(conn, cid):
 
 def list_all(conn):
     return rows(conn.execute(
-        """SELECT c.id, c.code, c.supplier, c.reference, c.arrival_date, c.status, c.created_at, c.received_at,
+        """SELECT c.id, c.code, c.supplier, c.reference, c.arrival_date, c.status, c.form IS NOT NULL AS incomplete, c.created_at, c.received_at,
                   (SELECT COUNT(*) FROM container_items i WHERE i.container_id=c.id) AS lines,
                   (SELECT COALESCE(SUM(qty),0) FROM container_items i WHERE i.container_id=c.id) AS units,
                   (SELECT COALESCE(SUM(COALESCE(goods_p,qty*unit_cost_p)),0) FROM container_items i WHERE i.container_id=c.id) AS goods_p,
@@ -304,6 +322,8 @@ def receive(conn, actor, cid):
         c = get(conn, cid)
         if c["status"] != "draft":
             raise ApiError(409, "container_received", "This container is already received")
+        if c["form"]:
+            raise ApiError(409, "container_incomplete", "Complete every line first")
         if not c["items"]:
             raise ApiError(400, "no_items", "Add at least one product line")
         lines = []

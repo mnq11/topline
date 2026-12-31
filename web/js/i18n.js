@@ -4427,4 +4427,19 @@ Object.assign(ar, {
   "err.unit_twice": "تُضاف كل وحدة مرة واحدة، ولا تكون نفس الوحدة الأساسية", "err.invalid_unit_qty": "اكتب كم من الوحدة الأصغر في الوحدة الأساسية (2 أو أكثر)", "err.unit_of_unit": "عدّل الوحدات من المنتج الأساسي",
 });
 
+Object.assign(en, {
+  "co.incomplete": "Draft, incomplete", "co.lineNo": "Product {n}", "co.needProduct": "choose the product", "co.noProduct": "no product matches “{q}”; choose it from the list", "co.manyProducts": "several products match “{q}”; choose one from the list",
+  "co.needQty": "enter the quantity", "co.badQty": "the quantity must be a whole number above zero", "co.needCost": "enter the unit cost (0 if it was free)", "co.badCost": "the unit cost is not a number", "co.badSell": "the selling price is not a number", "co.badDisc": "the discount must be between 0 and 100",
+  "co.needLine": "Add at least one product", "co.badAmount": "The amount “{v}” is not a number", "co.todo": "Still missing for the calculation:", "co.todoPart": "The result below covers only the complete products. Still missing:", "co.nothing": "Nothing has been entered yet",
+  "co.savedPart": "Draft saved. {n} things are still missing", "co.restored": "We put back what you typed here before and had not saved.", "co.startOver": "Start again", "co.startOverConfirm": "Clear everything typed on this page?",
+  "co.unsaved": "There are changes to this container that were not saved.", "co.useUnsaved": "Put them back", "co.dropUnsaved": "Discard", "err.container_incomplete": "Complete the missing details of this container first",
+});
+Object.assign(ar, {
+  "co.incomplete": "مسودة غير مكتملة", "co.lineNo": "الصنف {n}", "co.needProduct": "اختر الصنف", "co.noProduct": "لا يوجد صنف باسم «{q}»، اختره من القائمة", "co.manyProducts": "أكثر من صنف يطابق «{q}»، اختر واحداً من القائمة",
+  "co.needQty": "اكتب الكمية", "co.badQty": "الكمية يجب أن تكون عدداً صحيحاً أكبر من صفر", "co.needCost": "اكتب سعر الأصل للوحدة (0 إذا كانت مجانية)", "co.badCost": "سعر الأصل للوحدة ليس رقماً", "co.badSell": "سعر البيع ليس رقماً", "co.badDisc": "الخصم يجب أن يكون بين 0 و100",
+  "co.needLine": "أضف صنفاً واحداً على الأقل", "co.badAmount": "المبلغ «{v}» ليس رقماً", "co.todo": "ينقص لإكمال الحساب:", "co.todoPart": "الحساب أدناه للأصناف المكتملة فقط. ما زال ينقص:", "co.nothing": "لم تكتب شيئاً بعد",
+  "co.savedPart": "حُفظت المسودة. ما زال ينقصها {n}", "co.restored": "أعدنا ما كتبته هنا سابقاً ولم تحفظه.", "co.startOver": "ابدأ من جديد", "co.startOverConfirm": "مسح كل ما كُتب في هذه الصفحة؟",
+  "co.unsaved": "توجد تعديلات على هذه الحاوية لم تُحفظ.", "co.useUnsaved": "استعادتها", "co.dropUnsaved": "تجاهلها", "err.container_incomplete": "أكمل بيانات الحاوية الناقصة أولاً",
+});
+
 const D = { en, ar };

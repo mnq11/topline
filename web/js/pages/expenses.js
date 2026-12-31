@@ -2,7 +2,7 @@
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
 import { shrink, readText } from '../ocr.js';
-import { h, btn, svg, pill, table, toast, modal, confirmBox, money, poundsToPence, penceToPounds, fmtDate, fmtDateTime, empty, clear, spinner, debounce } from '../ui.js';
+import { h, btn, svg, pill, table, toast, modal, confirmBox, money, poundsToPence, penceToPounds, fmtDate, fmtDateTime, empty, clear, spinner, debounce, num } from '../ui.js';
 
 const TONE = { pending: 'warn', approved: 'ok', rejected: 'bad', void: '' };
 const METHODS = ['card', 'bank_transfer', 'cash', 'cheque', 'other'];
@@ -99,7 +99,7 @@ async function editor(view, e, ctx, isAdmin) {
     fxBox.hidden = cur === 'GBP'; fxBox.firstChild.textContent = t('ex.rate', { cur });
     if (ask && cur !== 'GBP') { f.fx.value = ''; try { const r = await api.get('/fx/rates'); if (f.currency.value === cur && !f.fx.value) f.fx.value = r.rates[cur] || ''; } catch (x) { toast(errMsg(x), 'bad'); } }
     const c = meta.containers.find(x => String(x.id) === f.container.value); late.hidden = !(c && c.status === 'received');
-    const tot = poundsToPence(f.total.value), vat = f.vat.value ? poundsToPence(f.vat.value) : 0, k = cur === 'GBP' ? 1 : parseFloat(f.fx.value);
+    const tot = poundsToPence(f.total.value), vat = f.vat.value ? poundsToPence(f.vat.value) : 0, k = cur === 'GBP' ? 1 : num(f.fx.value);
     calc.textContent = tot > 0 && vat >= 0 && k > 0 ? `${t('ex.net')}: ${money(Math.round((tot - vat) * k))} · ${t('ex.vat')}: ${money(Math.round(vat * k))} · ${t('ex.total')}: ${money(Math.round(tot * k))}` : '';
   };
   f.currency.addEventListener('change', () => sync(true));
@@ -144,7 +144,7 @@ async function editor(view, e, ctx, isAdmin) {
     const total = poundsToPence(f.total.value), vat = f.vat.value.trim() ? poundsToPence(f.vat.value) : 0;
     if (!(total > 0) || !(vat >= 0)) return toast(t('err.invalid_amount'), 'bad');
     b.disabled = true;
-    const d = { vendor: f.vendor.value, invoice_no: f.invoice_no.value, expense_date: f.expense_date.value, category: f.category.value, currency: f.currency.value, fx_rate: f.fx.value || null, total_c: total, vat_c: vat,
+    const d = { vendor: f.vendor.value, invoice_no: f.invoice_no.value, expense_date: f.expense_date.value, category: f.category.value, currency: f.currency.value, fx_rate: f.fx.value ? String(num(f.fx.value)) : null, total_c: total, vat_c: vat,
       pay_method: f.pay.value, container_id: f.container.value ? +f.container.value : null, note: f.note.value, file: file ? { data: file } : null };
     try { const r = e ? await api.put('/expenses/' + e.id, d) : await api.post('/expenses', d); toast(t('ex.saved'), 'ok'); ctx.refreshBadge(); ctx.nav('expenses/' + r.id); }
     catch (x) { toast(errMsg(x), 'bad'); b.disabled = false; }

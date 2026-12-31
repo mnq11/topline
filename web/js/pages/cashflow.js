@@ -1,7 +1,7 @@
 // 13-week cash-flow forecast with manual plan items (rent, loan payments, VAT, expected one-off receipts).
 import { t } from '../i18n.js';
 import { api, errMsg } from '../api.js';
-import { h, btn, pill, table, toast, confirmBox, fmtDate, empty, clear, spinner, money } from '../ui.js';
+import { h, btn, pill, table, toast, confirmBox, fmtDate, empty, clear, spinner, money, poundsToPence } from '../ui.js';
 import { formModal } from '../forms.js';
 
 const tile = (k, v, tone, sub) => h('div', { class: 'tile ' + (tone || '') }, h('div', { class: 'k' }, k), h('div', { class: 'v num', style: { fontSize: '1.15rem' } }, v), sub ? h('div', { class: 'muted small' }, sub) : null);
@@ -27,7 +27,7 @@ export default async function (view, params, ctx) {
   async function draw() {
     clear(body).append(spinner());
     try {
-      const qs = `?weeks=${st.weeks}` + (st.opening !== '' ? '&opening=' + Math.round(parseFloat(st.opening) * 100) : '');
+      const qs = `?weeks=${st.weeks}` + (st.opening !== '' ? '&opening=' + poundsToPence(st.opening) : '');
       const [f, plan] = await Promise.all([api.get('/cashflow' + qs), api.get('/cashflow/items')]);
       const tot = k => f.weeks.reduce((a, w) => a + w[k], 0);
       const opening = h('input', { type: 'number', step: '0.01', value: st.opening, placeholder: (f.opening_p / 100).toFixed(2), style: { width: '9rem' }, 'aria-label': t('cf.opening') });
